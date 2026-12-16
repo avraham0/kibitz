@@ -9,13 +9,13 @@ import { AXIS, GRID, TOOLTIP, COLORS } from './chartTheme.js'
 import { accuracyColor } from '../accuracyColor.js'
 import { soundForSan, playMoveSound, soundEnabled } from '../sound.js'
 import { RecallQuiz } from './RecallQuiz.js'
+import { scrollTopToShow } from '../scrollToShow.js'
 import { explainBlunder } from '../explainBlunder.js'
 import { ExternalLinkIcon } from './ExternalLinkIcon.js'
 import { EvalBar } from './EvalBar.js'
 import { useStockfishAnalysis } from '../useStockfish.js'
 import { useBoardSize } from '../useBoardSize.js'
 
-const TIME_TROUBLE_SEC = 20
 
 // One clickable move in the notation list. Player mistakes are tinted red; the
 // current move is highlighted.
@@ -35,13 +35,6 @@ function MoveSan({ m, active, onClick }: { m: GameMove; active: boolean; onClick
       {m.san}
     </button>
   )
-}
-
-function fmtClock(sec: number | null): string | null {
-  if (sec == null) return null
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return `${m}:${String(s).padStart(2, '0')}`
 }
 
 // Position with the move played — we store the position before each move, so apply
@@ -80,6 +73,7 @@ export function GameReview({ games, focus }: { games: GameSummary[]; focus?: { i
   const next = useCallback(() => setPly((p) => Math.min(maxPly, p + 1)), [maxPly])
 
   const firstRef = useRef(true)
+  const moveListRef = useRef<HTMLDivElement>(null)
   const suppressSoundRef = useRef(false)
 
   const [flipped, setFlipped] = useState(false)
@@ -158,13 +152,24 @@ export function GameReview({ games, focus }: { games: GameSummary[]; focus?: { i
     return () => window.removeEventListener('keydown', onKey)
   }, [prev, next])
 
+  // Keep the current move in sight in the move list: stepping with the arrow keys
+  // past the bottom (or top) of the list scrolls it along. Only the list scrolls,
+  // never the page.
+  const shownPly = Math.min(ply, maxPly)
+  useEffect(() => {
+    const list = moveListRef.current
+    const row = list?.querySelector<HTMLElement>(`[data-row="${Math.floor(shownPly / 2)}"]`)
+    if (!list || !row) return
+    list.scrollTop = scrollTopToShow(
+      { top: row.offsetTop, height: row.offsetHeight }, { scrollTop: list.scrollTop, height: list.clientHeight },
+    )
+  }, [shownPly, g?.gameId])
+
   if (!g) return null
 
   const idx = Math.min(ply, maxPly)
   const cur = moves[idx]
   const isMistake = !!cur && cur.isPlayerMove && cur.severity !== 'ok'
-  const clock = cur ? fmtClock(cur.clockSeconds) : null
-  const timeTrouble = !!cur && cur.isPlayerMove && cur.clockSeconds != null && cur.clockSeconds < TIME_TROUBLE_SEC
   const playedMv = cur ? sanToSquares(cur.fenBefore, cur.san) : null
   const bestMv = isMistake && cur ? sanToSquares(cur.fenBefore, cur.bestSan) : null
   const arrows: Arrow[] = []
@@ -328,11 +333,6 @@ export function GameReview({ games, focus }: { games: GameSummary[]; focus?: { i
                 <button type="button" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={next} disabled={idx >= moves.length - 1}>next ›</button>
                 <button type="button" style={{ flexShrink: 0 }} onClick={() => setFlipped((f) => !f)} title="flip board" aria-label="flip board">⇅</button>
               </div>
-              <div style={{ fontSize: 13 }}>
-                {cur?.san} · {cur?.phase}
-                {clock && <> · ⏱ {clock}</>}
-                {timeTrouble && <span style={{ color: 'rgb(224,121,107)' }}> · time trouble</span>}
-              </div>
               {mistakeIdxs.length > 0 && (
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
                   <button type="button" onClick={jumpPrevMistake} disabled={!mistakeIdxs.some((i) => i < idx)}>‹ mistake</button>
@@ -384,12 +384,12 @@ export function GameReview({ games, focus }: { games: GameSummary[]; focus?: { i
               The inner div is absolutely positioned so the list's length doesn't drive
               the row taller — it fills whatever height the board column sets. */}
           <div className="review-moves" style={{ width: 210, alignSelf: 'stretch', position: 'relative', minHeight: 240 }}>
-            <div style={{ position: 'absolute', inset: 0, overflowY: 'auto', fontSize: 13, lineHeight: 1.6 }}>
+            <div ref={moveListRef} style={{ position: 'absolute', inset: 0, overflowY: 'auto', fontSize: 13, lineHeight: 1.6 }}>
               {Array.from({ length: Math.ceil(moves.length / 2) }, (_, r) => {
                 const wi = r * 2
                 const bi = r * 2 + 1
                 return (
-                  <div key={r} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <div key={r} data-row={r} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                     <span style={{ color: 'var(--muted)', width: 26, textAlign: 'right' }}>{r + 1}.</span>
                     <MoveSan m={moves[wi]} active={wi === idx} onClick={() => setPly(wi)} />
                     {bi < moves.length && <MoveSan m={moves[bi]} active={bi === idx} onClick={() => setPly(bi)} />}
