@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { maxHangingGain, classifyMistake } from './classify.js'
+import { maxHangingGain, hangingGainAfter, classifyMistake } from './classify.js'
 
 describe('maxHangingGain', () => {
   it('detects a free undefended queen capture', () => {
@@ -46,5 +46,22 @@ describe('classifyMistake', () => {
     const fenBefore = 'b3k3/8/8/3n4/8/8/6B1/3RK3 w - - 0 1'
     const t = classifyMistake({ fenBefore, san: 'Bxd5', bestUci: 'd1d5' })
     expect(t).toBe('bad_trade')
+  })
+})
+
+describe('hangingGainAfter', () => {
+  // White's knight takes a knight on b6 and is taken back.
+  const KNIGHT_TRADE = 'r2qkbnr/pp4pp/1n1p4/3Npp2/4P3/5N2/PPP1QPPP/R1B1K2R w KQkq - 4 11'
+
+  it('counts what the move itself took: an even exchange hangs nothing', () => {
+    expect(hangingGainAfter(KNIGHT_TRADE, 'Nxb6')).toBe(0)
+    expect(classifyMistake({ fenBefore: KNIGHT_TRADE, san: 'Nxb6', bestUci: 'c1e3' })).not.toBe('hung_piece')
+  })
+  it('is the full loss when a quiet move leaves a piece to be taken', () => {
+    expect(hangingGainAfter('rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', 'Qg4')).toBe(900)
+  })
+  it('is the net loss when a capture loses more than it takes', () => {
+    // Queen takes a pawn and is taken by the queen behind it: 900 lost, 100 gained.
+    expect(hangingGainAfter('rnbqkbnr/ppp1pppp/8/3p4/8/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2', 'Qxd5')).toBe(800)
   })
 })

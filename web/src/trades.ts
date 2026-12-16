@@ -19,14 +19,20 @@ function tryMove(fen: string, san: string): { chess: Chess; move: ReturnType<Che
 
 // An exchange of like for like: a piece takes a piece of the same class and can
 // be taken back on that square. Pawn captures change the structure, not the
-// piece count, and a capture nobody can answer simply wins material.
-export function isEvenTrade(fen: string, san: string): boolean {
+// piece count, and a capture nobody can answer simply wins material. Returns
+// the piece given and the piece taken, or null when the move is no such exchange.
+export function tradeOf(fen: string, san: string): { gave: PieceSymbol; took: PieceSymbol } | null {
   const played = tryMove(fen, san)
-  if (!played) return false
+  if (!played) return null
   const { chess, move } = played
-  if (!move.captured || move.piece === 'p' || move.captured === 'p' || move.piece === 'k') return false
-  if (CLASS[move.piece] !== CLASS[move.captured]) return false
-  return chess.moves({ verbose: true }).some((reply) => reply.to === move.to && reply.captured !== undefined)
+  if (!move.captured || move.piece === 'p' || move.captured === 'p' || move.piece === 'k') return null
+  if (CLASS[move.piece] !== CLASS[move.captured]) return null
+  const takenBack = chess.moves({ verbose: true }).some((reply) => reply.to === move.to && reply.captured !== undefined)
+  return takenBack ? { gave: move.piece, took: move.captured } : null
+}
+
+export function isEvenTrade(fen: string, san: string): boolean {
+  return tradeOf(fen, san) !== null
 }
 
 // How a mistake relates to exchanging:

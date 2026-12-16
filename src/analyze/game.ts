@@ -2,7 +2,7 @@ import { Chess } from 'chess.js'
 import type { RawGame, GameAnalysis, MoveAnalysis, Eval } from '../types.js'
 import { cpLossToSeverity } from '../types.js'
 import { detectPhase } from './phase.js'
-import { classifyMistake, maxHangingGain } from './classify.js'
+import { classifyMistake, hangingGainAfter, maxHangingGain } from './classify.js'
 import { detectMotif } from './motifs.js'
 import type { BookLookup } from '../polyglot/serverBook.js'
 
@@ -164,7 +164,8 @@ export async function analyzeGame(
       // pin" labels on plain piece-hangs).
       const playedDiffersFromBest = playedUci !== before.bestUci
       const allowedHit = afterPv ? detectMotif(fenAfter, afterPv) : null
-      const hungAfter = fenAfter ? maxHangingGain(fenAfter) : 0 // material the opponent can now grab
+      // Material the opponent can now grab, net of what this move took (a trade is not a hang).
+      const hungAfter = fenAfter ? hangingGainAfter(rm.fenBefore, rm.san) : 0
       const missedHit = playedDiffersFromBest ? detectMotif(rm.fenBefore, before.pv) : null
       if (hungAfter >= 200) {
         // Directly droppable material is a hang — not whatever motif the refutation

@@ -31,6 +31,21 @@ export function maxHangingGain(fen: string): number {
   return Math.max(0, best)
 }
 
+// Material the opponent can win right after `san`, less what `san` itself took.
+// Knight takes knight and is taken back is a trade, not a hang; queen takes a
+// defended pawn still is one. Zero for an illegal move.
+export function hangingGainAfter(fenBefore: string, san: string): number {
+  const chess = new Chess(fenBefore)
+  let took = 0
+  try {
+    const move = chess.move(san)
+    if (move.captured) took = PIECE_VALUE[move.captured as PieceSymbol]
+  } catch {
+    return 0
+  }
+  return Math.max(0, maxHangingGain(chess.fen()) - took)
+}
+
 function castlingRights(fen: string): string {
   return fen.split(' ')[2] ?? '-'
 }
@@ -62,8 +77,8 @@ export function classifyMistake(input: {
     return 'positional'
   }
 
-  // hung_piece: opponent (now to move) can win >= 200cp.
-  if (fenAfter !== null && maxHangingGain(fenAfter) >= 200) return 'hung_piece'
+  // hung_piece: opponent (now to move) can win >= 200cp more than the move took.
+  if (fenAfter !== null && hangingGainAfter(fenBefore, san) >= 200) return 'hung_piece'
 
   // bad_trade: played move was a capture with negative simplified SEE on its square.
   if (playedVerbose?.captured) {

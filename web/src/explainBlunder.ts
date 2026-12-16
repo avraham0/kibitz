@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js'
 import type { BlunderRef } from './api-types.js'
+import { tradeOf } from './trades.js'
 
 // Just the fields needed to explain a move — satisfied by BlunderRef and GameMove.
 type Explainable = Pick<BlunderRef, 'san' | 'bestSan' | 'cpLoss' | 'type' | 'missed' | 'fenBefore'>
@@ -9,20 +10,22 @@ const PIECE_VAL: Record<string, number> = { q: 9, r: 5, b: 3, n: 3, p: 1 }
 
 // Did the move directly hang material? Largest favourable capture the opponent has
 // right after it (victim value minus the recapturing piece if the square is defended)
-// — the same simplified-SEE check the engine uses. Returns the dropped piece, if any.
+// — the same simplified-SEE check the engine uses — less whatever the move itself
+// just took: knight takes knight and is taken back is a trade, not a hang.
+// Returns the dropped piece, if any.
 // This is the truth of "you hung your queen", independent of any motif the engine
 // happened to see in the best line.
 export function hangingAfter(fenBefore: string, san: string): { piece: string } | null {
   try {
     const c = new Chess(fenBefore)
-    c.move(san)
+    const took = PIECE_VAL[c.move(san).captured ?? ''] ?? 0
     const recapturer = c.turn() === 'w' ? 'b' : 'w' // we recapture; opponent is to move
     let best: { piece: string; value: number } | null = null
     for (const m of c.moves({ verbose: true }) as Array<{ captured?: string; to: string; piece: string }>) {
       if (!m.captured) continue
       const victim = PIECE_VAL[m.captured] ?? 0
       const defenders = (c as unknown as { attackers?: (sq: string, color: string) => string[] }).attackers?.(m.to, recapturer)
-      const gain = defenders && defenders.length ? victim - (PIECE_VAL[m.piece] ?? 0) : victim
+      const gain = (defenders && defenders.length ? victim - (PIECE_VAL[m.piece] ?? 0) : victim) - took
       if (gain >= 2 && (!best || victim > best.value)) best = { piece: m.captured, value: victim }
     }
     return best ? { piece: best.piece } : null
@@ -142,6 +145,17 @@ export function explainBlunder(b: Explainable): string {
   // A direct material hang is the headline, whatever the engine's best line contained.
   const hung = hangingAfter(b.fenBefore, b.san)
   if (hung) return `${b.san} left your ${PIECE_NAME[hung.piece] ?? 'piece'} hanging. ${best} kept it safe.`
+
+  // An even exchange of pieces, where the mistake was no tactic: say who traded.
+  if (b.type === 'positional' || b.type === 'bad_trade') {
+    const exchange = (t: { gave: string; took: string }, whose: string) => t.gave === t.took
+      ? `traded ${PIECE_NAME[t.gave]}s`
+      : `gave ${whose} ${PIECE_NAME[t.gave]} for a ${PIECE_NAME[t.took]}`
+    const played = tradeOf(b.fenBefore, b.san)
+    const wanted = tradeOf(b.fenBefore, best)
+    if (played && !wanted) return `${b.san} ${exchange(played, 'your')}; ${best} kept ${played.gave === played.took ? 'them' : 'the pieces'} on.`
+    if (wanted && !played) return `Passed up a trade: ${best} ${exchange(wanted, 'the')}.`
+  }
 
   const tactic = (name: string) =>
     b.missed
