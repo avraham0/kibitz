@@ -40,11 +40,12 @@ describe('Dashboard', () => {
     expect(screen.getByText(/Forks are your most common mistake/)).toBeTruthy()
   })
 
-  it('switches tabs (overview content hidden on the blunders tab)', () => {
+  it('switches tabs (overview content hidden on the mistakes tab)', () => {
     render(<Dashboard result={sample} />)
-    expect(screen.queryByText('Top blunders')).toBeNull() // blunders behind a tab
-    fireEvent.click(screen.getByRole('button', { name: /blunders/i }))
-    expect(screen.getByText('Top blunders')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'View with answers' })).toBeNull() // behind the Mistakes tab
+    fireEvent.click(screen.getByRole('button', { name: 'Mistakes' }))
+    expect(screen.getByRole('button', { name: 'Solve as puzzles' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'View with answers' })).toBeTruthy()
     expect(screen.queryByText('88%')).toBeNull() // overview hidden now
   })
 })

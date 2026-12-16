@@ -3,7 +3,6 @@ import type { AnalyzeResult, SuggestionAction } from './api-types.js'
 import { SummaryCard } from './panels/SummaryCard.js'
 import { Splits } from './panels/Splits.js'
 import { OpeningsTable } from './panels/OpeningsTable.js'
-import { BlunderList } from './panels/BlunderList.js'
 import { CoachingCards } from './panels/CoachingCards.js'
 import { RecurringMistakes } from './panels/RecurringMistakes.js'
 import { MistakeTypesChart } from './panels/MistakeTypesChart.js'
@@ -16,13 +15,13 @@ import { MoveQualityChart } from './panels/MoveQualityChart.js'
 import { RatingChart } from './panels/RatingChart.js'
 import { OpeningRecommendations } from './panels/OpeningRecommendations.js'
 import { ClockAccuracyChart } from './panels/ClockAccuracyChart.js'
-import { PracticeTab } from './panels/PracticeTab.js'
+import { MistakesTab } from './panels/MistakesTab.js'
 // Mastery tab hidden for now — keep the import/code for easy re-enable.
 // import { MasteryTab } from './panels/MasteryTab.js'
 import { recomputeStats } from './recomputeStats.js'
 import { coach } from './coach.js'
 
-type Tab = 'overview' | 'blunders' | 'practice' | 'stats' | 'review' | 'mastery'
+type Tab = 'overview' | 'mistakes' | 'stats' | 'review' | 'mastery'
 
 export function Dashboard({ result }: { result: AnalyzeResult }) {
   const { stats, suggestions, games } = result
@@ -38,16 +37,15 @@ export function Dashboard({ result }: { result: AnalyzeResult }) {
     setFocus((f) => ({ id, ply, seq: (f?.seq ?? 0) + 1 }))
     setTab('review')
   }
-  // Routed from a coaching card's "Practice" button — picks the practice mode + filter.
+  // Routed from a coaching card's "Practice" button — opens the drill with that filter.
   const [practiceFocus, setPracticeFocus] = useState<(SuggestionAction & { seq: number }) | null>(null)
   function startPractice(action: SuggestionAction) {
     setPracticeFocus((f) => ({ ...action, seq: (f?.seq ?? 0) + 1 }))
-    setTab('practice')
+    setTab('mistakes')
   }
   const tabs: { id: Tab; label: string }[] = [
     { id: 'overview', label: 'Overview' },
-    { id: 'blunders', label: 'Blunders' },
-    { id: 'practice', label: 'Practice' },
+    { id: 'mistakes', label: 'Mistakes' },
     { id: 'review', label: 'Review' },
     { id: 'stats', label: 'Stats' },
     // { id: 'mastery', label: 'Mastery' },
@@ -98,8 +96,7 @@ export function Dashboard({ result }: { result: AnalyzeResult }) {
           <Splits stats={filteredStats} games={filteredGames} onOpenGame={openGame} />
         </>
       )}
-      {tab === 'blunders' && <BlunderList blunders={filteredStats.topBlunders} games={filteredGames} onOpenGame={openGame} />}
-      {tab === 'practice' && <PracticeTab games={filteredGames} focus={practiceFocus} onOpenGame={openGame} />}
+      {tab === 'mistakes' && <MistakesTab games={filteredGames} blunders={filteredStats.topBlunders} focus={practiceFocus} onOpenGame={openGame} />}
       {tab === 'review' && <GameReview games={filteredGames} focus={focus} />}
       {/* {tab === 'mastery' && <MasteryTab games={filteredGames} onOpenGame={openGame} />} */}
     </div>
