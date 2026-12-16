@@ -3,7 +3,7 @@ import type { CoachableType, GameSummary } from '../api-types.js'
 import { PuzzleBoard, PuzzleFeedback, type PuzzleState } from './PuzzleBoard.js'
 import { BestLineWalkthrough } from './BestLineWalkthrough.js'
 import { loadSrs, saveSrs, recordResult, orderByCalibrated, puzzleKey, type SrsStore } from '../puzzleSrs.js'
-import { selectMiddlegameMistakes, checkMove, type EvalFen } from '../middlegame.js'
+import { selectMiddlegameMistakes, gradeAlternative, type EvalFen } from '../middlegame.js'
 import { evalPosition } from '../useStockfish.js'
 import { TYPE_NAME } from '../lessons.js'
 
@@ -57,6 +57,11 @@ export function MiddlegameMistakes({ games, initialType, onOpenGame, evalFen = e
   const idx = filtered.length === 0 ? 0 : Math.min(cur, queue.length - 1)
   const b = queue[idx]
   const key = b ? puzzleKey(b) : ''
+  // Identity of the puzzle attempt on screen. A check started for an earlier
+  // attempt sees a different value here and stops instead of searching on.
+  const attempt = `${key}-${epoch}`
+  const attemptRef = useRef(attempt)
+  attemptRef.current = attempt
 
   function reset() {
     setEpoch((e) => e + 1)
@@ -121,14 +126,14 @@ export function MiddlegameMistakes({ games, initialType, onOpenGame, evalFen = e
           <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>Find a good move for {colorLabel}</div>
           <div style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 6 }}>{idx + 1} / {queue.length} middlegame mistakes</div>
           <PuzzleBoard
-            key={`${key}-${epoch}`}
+            key={attempt}
             blunder={b}
             onResult={handleResult}
             boardWidth={380}
             onStateChange={setPuzzleState}
             forceReveal={forceReveal}
             reviewIdx={reviewIdx}
-            acceptMove={(san) => checkMove(b.fenBefore, b.bestSan, san, evalFen)}
+            acceptMove={(san) => gradeAlternative(b, san, evalFen, () => attemptRef.current !== attempt)}
           />
         </div>
         <div style={{ minWidth: 200, flex: '1 1 200px' }}>

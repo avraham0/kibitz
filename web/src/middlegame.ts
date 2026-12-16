@@ -23,6 +23,9 @@ export function selectMiddlegameMistakes(games: GameSummary[]): BlunderRef[] {
       // evalCp is white-POV; the mover of a player move is the game's colour.
       const moverCp = g.color === 'white' ? m.evalCp : -m.evalCp
       if (moverCp <= LOST_CP) continue
+      // Far ahead, the win-% curve is flat: the mistake itself would pass tolerant
+      // grading, so the position cannot tell a good move from the one played.
+      if (isAcceptable(moverCp, moverCp - m.cpLoss)) continue
       out.push({
         url: g.url, ply: m.ply, san: m.san, bestSan: m.bestSan, fenBefore: m.fenBefore, cpLoss: m.cpLoss,
         type: m.type, missed: m.missed, openingName: g.openingName, family: g.family,
@@ -55,10 +58,24 @@ async function evalAfter(fenBefore: string, san: string, evalFen: EvalFen): Prom
 // Is the user's move close enough to the engine's best? Searches run one after
 // another (the app's engine worker handles a single search at a time). No engine
 // answer means "not accepted", which leaves the caller on exact-match grading.
-export async function checkMove(fenBefore: string, bestSan: string, userSan: string, evalFen: EvalFen): Promise<boolean> {
+// `abandoned` lets the caller call off a check nobody is waiting for any more (the
+// user moved on), so it does not start a second search behind the next puzzle's.
+export async function checkMove(
+  fenBefore: string, bestSan: string, userSan: string, evalFen: EvalFen, abandoned: () => boolean = () => false,
+): Promise<boolean> {
   const bestCp = await evalAfter(fenBefore, bestSan, evalFen)
-  if (bestCp === null) return false
+  if (bestCp === null || abandoned()) return false
   const userCp = await evalAfter(fenBefore, userSan, evalFen)
   if (userCp === null) return false
   return isAcceptable(bestCp, userCp)
+}
+
+// Grade a move other than the stored best one for a drill item. The move that was
+// the original mistake is never accepted, whatever the engine thinks of it today:
+// the drill exists because that move was worse.
+export function gradeAlternative(
+  item: Pick<BlunderRef, 'fenBefore' | 'bestSan' | 'san'>, userSan: string, evalFen: EvalFen, abandoned?: () => boolean,
+): Promise<boolean> {
+  if (userSan === item.san) return Promise.resolve(false)
+  return checkMove(item.fenBefore, item.bestSan, userSan, evalFen, abandoned)
 }

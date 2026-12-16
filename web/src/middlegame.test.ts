@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { GameMove, GameSummary } from './api-types.js'
-import { selectMiddlegameMistakes, isAcceptable, checkMove } from './middlegame.js'
+import { selectMiddlegameMistakes, isAcceptable, checkMove, gradeAlternative } from './middlegame.js'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
@@ -44,6 +44,14 @@ describe('selectMiddlegameMistakes', () => {
     expect(pick([mv({ evalCp: 250 })], 'black')).toHaveLength(0)
     expect(pick([mv({ evalCp: -250 })], 'black')).toHaveLength(1)
     expect(pick([mv({ evalCp: 1500 })], 'black')).toHaveLength(0)
+  })
+
+  it('drops mistakes that tolerant grading would accept anyway (far ahead, win-% barely moves)', () => {
+    // Up 15 pawns, a 300 cp slip costs under 1 win-% point: replaying it would pass.
+    expect(pick([mv({ evalCp: 1500, cpLoss: 300, severity: 'blunder' })], 'white')).toHaveLength(0)
+    expect(pick([mv({ evalCp: -1500, cpLoss: 300, severity: 'blunder' })], 'black')).toHaveLength(0)
+    // From a modest edge the same slip is a real swing.
+    expect(pick([mv({ evalCp: 150, cpLoss: 300, severity: 'blunder' })], 'white')).toHaveLength(1)
   })
 
   it('sorts by cpLoss descending and carries game context', () => {
@@ -144,9 +152,30 @@ describe('checkMove', () => {
     expect(f.asked).toHaveLength(1)
   })
 
+  it('skips the second search when the check was abandoned', async () => {
+    const f = fakeEval({ [AFTER_E4]: -40, [AFTER_NF3]: -30 })
+    expect(await checkMove(START, 'e4', 'Nf3', f.evalFen, () => true)).toBe(false)
+    expect(f.asked).toHaveLength(1)
+  })
+
   it('returns false for a move that is not legal in the position', async () => {
     const f = fakeEval({ [AFTER_E4]: -40 })
     expect(await checkMove(START, 'e4', 'Qh5', f.evalFen)).toBe(false)
     expect(await checkMove(START, 'Qh5', 'e4', f.evalFen)).toBe(false)
+  })
+})
+
+describe('gradeAlternative', () => {
+  const item = { fenBefore: START, bestSan: 'e4', san: 'Nf3' }
+
+  it('never accepts the move that was the original mistake, and does not ask the engine', async () => {
+    let asked = 0
+    const evalFen = async () => { asked++; return 0 }
+    expect(await gradeAlternative(item, 'Nf3', evalFen)).toBe(false)
+    expect(asked).toBe(0)
+  })
+
+  it('grades any other move with the engine', async () => {
+    expect(await gradeAlternative(item, 'd4', async () => -30)).toBe(true)
   })
 })

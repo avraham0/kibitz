@@ -5,6 +5,19 @@ let worker: Worker | null = null
 let workerReady = false
 let pendingSearch: (() => void) | null = null
 const messageListeners = new Set<(line: string) => void>()
+// Searches started whose `bestmove` has not arrived yet. Every `go` ends in exactly
+// one `bestmove`, even when interrupted by `stop`, and this engine build may emit
+// that late — after it has already acknowledged later commands. Counting is the
+// only reliable way for a new search to tell its own `bestmove` from an older one's.
+let searchesInFlight = 0
+
+// Interrupt whatever is running and start a new search.
+function startSearch(fen: string, depth: number) {
+  worker!.postMessage('stop')
+  worker!.postMessage(`position fen ${fen}`)
+  worker!.postMessage(`go depth ${depth}`)
+  searchesInFlight++
+}
 
 function ensureWorker() {
   if (worker) return
@@ -19,6 +32,8 @@ function ensureWorker() {
       fn?.()
     }
     messageListeners.forEach((fn) => fn(line))
+    // After the listeners, so each sees the count as it was when the line arrived.
+    if (line.startsWith('bestmove') && searchesInFlight > 0) searchesInFlight--
   }
   worker.postMessage('uci')
   worker.postMessage('isready')
@@ -27,11 +42,7 @@ function ensureWorker() {
 // Queue a search; if engine is ready, fire immediately.
 // Any previous pending search is discarded (only the latest matters).
 function queueSearch(fen: string, depth: number) {
-  const doSearch = () => {
-    worker!.postMessage('stop')
-    worker!.postMessage(`position fen ${fen}`)
-    worker!.postMessage(`go depth ${depth}`)
-  }
+  const doSearch = () => startSearch(fen, depth)
   if (workerReady) {
     doSearch()
   } else {
@@ -69,49 +80,58 @@ export function getBestMove(fen: string, depth = 12): Promise<string | null> {
       }
     }
     messageListeners.add(onLine)
-    const doSearch = () => {
-      worker!.postMessage('stop')
-      worker!.postMessage(`position fen ${fen}`)
-      worker!.postMessage(`go depth ${depth}`)
-    }
+    const doSearch = () => startSearch(fen, depth)
     if (workerReady) doSearch()
     else pendingSearch = doSearch
   })
 }
 
+// One-shot evals run strictly one after another: the worker handles a single search.
+let evalQueue: Promise<unknown> = Promise.resolve()
+
 // One-shot eval of a position: centipawns for the side to move (mate = ±9900).
 // Resolves with the last score seen once the search ends; null if the engine does
-// not answer in time. Like getBestMove, it takes over the shared worker, so await
-// one call before starting another.
+// not answer in time. Calls are queued, so several may be requested at once.
+// Output of searches this one interrupted is skipped (see searchesInFlight).
 export function evalPosition(fen: string, depth = 12): Promise<number | null> {
-  return new Promise((resolve) => {
+  const run = () => new Promise<number | null>((resolve) => {
     ensureWorker()
-    let resolved = false
+    let started = false
+    let done = false
+    let stale = 0 // older searches whose bestmove must pass before ours counts
     let last: number | null = null
-    const timeout = setTimeout(() => {
-      if (!resolved) { resolved = true; messageListeners.delete(onLine); resolve(null) }
-    }, 6000)
+    const finish = (v: number | null) => {
+      if (done) return
+      done = true
+      clearTimeout(timeout)
+      messageListeners.delete(onLine)
+      resolve(v)
+    }
+    const timeout = setTimeout(() => finish(null), 6000)
+    const begin = () => {
+      stale = searchesInFlight
+      startSearch(fen, depth)
+      started = true
+    }
     function onLine(line: string) {
-      if (resolved) return
-      if (line.startsWith('info') && line.includes('score')) {
+      if (!started) {
+        if (line === 'readyok') begin()
+        return
+      }
+      if (line.startsWith('bestmove')) {
+        if (stale > 0) stale--
+        else finish(last)
+      } else if (stale === 0 && line.startsWith('info') && line.includes('score')) {
         const cp = parseInfoCp(line, true)
         if (cp !== null) last = cp
-      } else if (line.startsWith('bestmove')) {
-        resolved = true
-        clearTimeout(timeout)
-        messageListeners.delete(onLine)
-        resolve(last)
       }
     }
     messageListeners.add(onLine)
-    const doSearch = () => {
-      worker!.postMessage('stop')
-      worker!.postMessage(`position fen ${fen}`)
-      worker!.postMessage(`go depth ${depth}`)
-    }
-    if (workerReady) doSearch()
-    else pendingSearch = doSearch
+    if (workerReady) begin()
   })
+  const result = evalQueue.then(run, run)
+  evalQueue = result
+  return result
 }
 
 export function useStockfishEval(fen: string | null, depth = 14): number | null {
