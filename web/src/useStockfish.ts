@@ -79,6 +79,41 @@ export function getBestMove(fen: string, depth = 12): Promise<string | null> {
   })
 }
 
+// One-shot eval of a position: centipawns for the side to move (mate = ±9900).
+// Resolves with the last score seen once the search ends; null if the engine does
+// not answer in time. Like getBestMove, it takes over the shared worker, so await
+// one call before starting another.
+export function evalPosition(fen: string, depth = 12): Promise<number | null> {
+  return new Promise((resolve) => {
+    ensureWorker()
+    let resolved = false
+    let last: number | null = null
+    const timeout = setTimeout(() => {
+      if (!resolved) { resolved = true; messageListeners.delete(onLine); resolve(null) }
+    }, 6000)
+    function onLine(line: string) {
+      if (resolved) return
+      if (line.startsWith('info') && line.includes('score')) {
+        const cp = parseInfoCp(line, true)
+        if (cp !== null) last = cp
+      } else if (line.startsWith('bestmove')) {
+        resolved = true
+        clearTimeout(timeout)
+        messageListeners.delete(onLine)
+        resolve(last)
+      }
+    }
+    messageListeners.add(onLine)
+    const doSearch = () => {
+      worker!.postMessage('stop')
+      worker!.postMessage(`position fen ${fen}`)
+      worker!.postMessage(`go depth ${depth}`)
+    }
+    if (workerReady) doSearch()
+    else pendingSearch = doSearch
+  })
+}
+
 export function useStockfishEval(fen: string | null, depth = 14): number | null {
   return useStockfishAnalysis(fen, depth).evalCp
 }

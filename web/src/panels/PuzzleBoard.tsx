@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Chess } from 'chess.js'
 import { ThemedBoard as Chessboard } from '../ThemedBoard.js'
 import type { Arrow } from '../ThemedBoard.js'
@@ -11,19 +11,28 @@ import { LESSON } from '../lessons.js'
 import { ExternalLinkIcon } from './ExternalLinkIcon.js'
 import { useBoardSize } from '../useBoardSize.js'
 
-export type PuzzleState = { solved: boolean; revealed: boolean; wrong: number; lastWrongSan: string | null; committed?: boolean; reviewLen?: number }
+// `checking`: the engine is deciding whether a non-best move is close enough to count.
+// `altSan`: set when the puzzle was solved with such a move rather than the engine's.
+export type PuzzleState = { solved: boolean; revealed: boolean; wrong: number; lastWrongSan: string | null; committed?: boolean; reviewLen?: number; checking?: boolean; altSan?: string | null }
 
 function analysisLink(fen: string): string {
   return `https://www.chess.com/analysis?fen=${encodeURIComponent(fen)}`
 }
 
 export function PuzzleFeedback({ state, blunder, onReview }: { state: PuzzleState; blunder: BlunderRef; onReview?: () => void }) {
-  const { solved, revealed, wrong, lastWrongSan, committed } = state
+  const { solved, revealed, wrong, lastWrongSan, committed, checking, altSan } = state
   const lesson = blunder.type in LESSON ? LESSON[blunder.type as keyof typeof LESSON] : null
   const principle = lesson && <div style={{ color: 'var(--muted)', marginTop: 3 }}><strong>Principle:</strong> {lesson}</div>
   return (
     <div style={{ fontSize: 13 }}>
-      {solved ? (
+      {checking ? (
+        <div style={{ color: 'var(--muted)' }}>checking…</div>
+      ) : solved && altSan ? (
+        <>
+          <div style={{ color: '#6c6', fontWeight: 600 }}>✓ Also good — {altSan}. Engine prefers {blunder.bestSan}.</div>
+          {principle}
+        </>
+      ) : solved ? (
         <>
           <div style={{ color: '#6c6', fontWeight: 600 }}>✓ Solved — {blunder.bestSan}</div>
           <div style={{ color: 'var(--muted)', marginTop: 3 }}>{explainBlunder(blunder)}</div>
@@ -70,7 +79,7 @@ export function PuzzleFeedback({ state, blunder, onReview }: { state: PuzzleStat
 // onResult fires once per puzzle: true when solved, false when the answer is revealed
 // (i.e. given up). Used to drive the solved counter and spaced-repetition scheduling.
 export function PuzzleBoard({
-  blunder, onResult, boardWidth = 260, onStateChange, forceReveal, reviewIdx = null,
+  blunder, onResult, boardWidth = 260, onStateChange, forceReveal, reviewIdx = null, acceptMove,
 }: {
   blunder: BlunderRef
   onResult?: (correct: boolean) => void
@@ -78,6 +87,10 @@ export function PuzzleBoard({
   onStateChange?: (state: PuzzleState) => void
   forceReveal?: boolean
   reviewIdx?: number | null
+  // Optional second opinion for a legal move that is not the stored best move:
+  // resolve true to count it as solved (e.g. the engine rates it nearly as good).
+  // Without it, only the stored best move solves the puzzle.
+  acceptMove?: (userSan: string) => Promise<boolean>
 }) {
   const best = sanToSquares(blunder.fenBefore, blunder.bestSan)
   const bad = sanToSquares(blunder.fenBefore, blunder.san)
@@ -102,9 +115,16 @@ export function PuzzleBoard({
   // Tap-to-move (works alongside drag, important on touch): first tap selects a
   // piece, second tap is the destination.
   const [selectedSq, setSelectedSq] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [altSan, setAltSan] = useState<string | null>(null)
+  // A pending acceptMove verdict is only applied if nothing superseded it meanwhile
+  // (reveal, try again, unmount): each of those bumps the token or clears `mounted`.
+  const checkToken = useRef(0)
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
 
-  const state: PuzzleState = { solved, revealed, wrong, lastWrongSan, committed, reviewLen: reviewLine.length }
-  useEffect(() => { onStateChange?.(state) }, [solved, revealed, wrong, lastWrongSan, committed, reviewLine.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const state: PuzzleState = { solved, revealed, wrong, lastWrongSan, committed, reviewLen: reviewLine.length, checking, altSan }
+  useEffect(() => { onStateChange?.(state) }, [solved, revealed, wrong, lastWrongSan, committed, reviewLine.length, checking, altSan]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (forceReveal) reveal() }, [forceReveal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Only swap to the step view once answered AND the parent has engaged stepping
@@ -116,7 +136,7 @@ export function PuzzleBoard({
   const boardPosition = stepping ? reviewLine[ri] : position
 
   function onDrop(from: string, to: string): boolean {
-    if (solved || revealed || committed) return false
+    if (solved || revealed || committed || checking) return false
     if (best && from === best.from && to === best.to) {
       const c = new Chess(blunder.fenBefore)
       try { c.move(blunder.bestSan) } catch { /* keep fenBefore */ }
@@ -134,6 +154,26 @@ export function PuzzleBoard({
       if (mv) {
         setPosition(c.fen())
         if (soundEnabled()) playMoveSound(soundForSan(mv.san))
+        if (acceptMove) {
+          const token = ++checkToken.current
+          const san = mv.san
+          setChecking(true)
+          acceptMove(san).catch(() => false).then((ok) => {
+            if (!mounted.current || checkToken.current !== token) return
+            setChecking(false)
+            if (ok) {
+              onResult?.(true)
+              setSolved(true)
+              setAltSan(san)
+              setLastWrongSan(null)
+            } else {
+              setLastWrongSan(san)
+              setWrong((w) => w + 1)
+              setCommitted(true)
+            }
+          })
+          return true
+        }
         setLastWrongSan(mv.san)
         setWrong((w) => w + 1)
         setCommitted(true)
@@ -145,7 +185,7 @@ export function PuzzleBoard({
   }
 
   function onSquareClick(square: string) {
-    if (solved || revealed || committed) return
+    if (solved || revealed || committed || checking) return
     const c = new Chess(blunder.fenBefore)
     const mover = c.turn()
     if (selectedSq) {
@@ -163,6 +203,8 @@ export function PuzzleBoard({
 
   function reveal() {
     if (!solved && !revealed) onResult?.(false)
+    checkToken.current++ // drop any verdict still pending
+    setChecking(false)
     setPosition(blunder.fenBefore) // reset to the original position before showing the answer
     setCommitted(false)
     setSelectedSq(null)
@@ -170,6 +212,8 @@ export function PuzzleBoard({
   }
 
   function tryAgain() {
+    checkToken.current++
+    setChecking(false)
     setPosition(blunder.fenBefore)
     setCommitted(false)
     setSelectedSq(null)
@@ -189,7 +233,7 @@ export function PuzzleBoard({
       <Chessboard
         position={boardPosition}
         boardOrientation={orientationFromFen(blunder.fenBefore)}
-        arePiecesDraggable={!solved && !revealed && !committed}
+        arePiecesDraggable={!solved && !revealed && !committed && !checking}
         onPieceDrop={(s, t) => onDrop(s, t)}
         onSquareClick={onSquareClick}
         customSquareStyles={selectedSq ? { [selectedSq]: { background: 'rgba(123,196,127,0.5)' } } : undefined}
@@ -199,7 +243,7 @@ export function PuzzleBoard({
       {!onStateChange && (
         <div style={{ marginTop: 8 }}>
           <PuzzleFeedback state={state} blunder={blunder} />
-          {!solved && !revealed && (
+          {!solved && !revealed && !checking && (
             <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
               {committed && <button type="button" style={{ fontSize: 13 }} onClick={tryAgain}>try again</button>}
               <button type="button" style={{ fontSize: 13 }} onClick={reveal}>reveal</button>
