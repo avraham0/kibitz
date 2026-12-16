@@ -75,6 +75,19 @@ describe('PuzzleBoard acceptMove', () => {
     expect(t.results).toEqual([])
   })
 
+  it('does not count putting a piece back on its own square as an attempt', () => {
+    const t = setup()
+    t.tap('e2', 'e2')
+    expect(t.state()).toMatchObject({ wrong: 0, committed: false, solved: false })
+    expect(t.results).toEqual([])
+  })
+
+  it('does not count a move that is not legal as an attempt', () => {
+    const t = setup()
+    t.tap('e2', 'f3')
+    expect(t.state()).toMatchObject({ wrong: 0, committed: false, solved: false })
+  })
+
   it('solves on the best move without consulting acceptMove', () => {
     const accept = vi.fn(() => Promise.resolve(true))
     const t = setup(accept)

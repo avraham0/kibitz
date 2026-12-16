@@ -75,7 +75,8 @@ export function PuzzleFeedback({ state, blunder, onReview }: { state: PuzzleStat
 
 // One blunder turned into a solvable puzzle: the board sits at the position before
 // the mistake (from the player's perspective); the player tries to find the engine's
-// best move. A correct drop solves it; wrong drops snap back and are counted.
+// best move. A correct drop solves it; a legal wrong move is counted; a drop that
+// is no legal move snaps back and is not.
 // onResult fires once per puzzle: true when solved, false when the answer is revealed
 // (i.e. given up). Used to drive the solved counter and spaced-repetition scheduling.
 export function PuzzleBoard({
@@ -179,8 +180,9 @@ export function PuzzleBoard({
         setCommitted(true)
         return true
       }
-    } catch { /* not a legal move (or opponent's piece) — counted, snapped back below */ }
-    setWrong((w) => w + 1)
+    } catch { /* not a legal move: snapped back below */ }
+    // Not an attempt: the piece was put back, dropped somewhere it cannot go, or
+    // was not the mover's. Only a move that could be played counts as wrong.
     return false
   }
 
