@@ -122,6 +122,13 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
     setPuzzleState({ solved: false, revealed: false, wrong: 0, lastWrongSan: null })
     setForceReveal(false)
   }
+  // A different set of games (the dashboard's time-control filter, a new
+  // analysis) is a different queue: start it from the top, unanswered. Done while
+  // rendering, not in an effect, so the next board never mounts with the previous
+  // position's "reveal" still pending and gets recorded as failed.
+  const [seenGames, setSeenGames] = useState(games)
+  if (seenGames !== games) { setSeenGames(games); setCur(0); reset() }
+
   function advance() { setCur(Math.min(queue.length - 1, idx + 1)); reset() }
   function goPrev() { setCur(Math.max(0, idx - 1)); reset() }
   function refilter(apply: () => void) { apply(); setCur(0); reset() }

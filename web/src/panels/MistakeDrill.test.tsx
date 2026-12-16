@@ -108,6 +108,16 @@ describe('MistakeDrill', () => {
     expect(screen.queryByRole('button', { name: /bishop hangs/ })).toBeNull()
   })
 
+  it('starts fresh when the set of games changes, without revealing the new position', () => {
+    const view = render(<MistakeDrill games={[game([mv(31, 'positional')], 'Italian Game', 'g1')]} evalFen={noEngine} />)
+    fireEvent.click(screen.getByRole('button', { name: 'reveal' }))
+    expect(screen.queryByRole('button', { name: 'reveal' })).toBeNull()
+    view.rerender(<MistakeDrill games={[game([mv(41, 'fork')], 'Sicilian Defense', 'g2')]} evalFen={noEngine} />)
+    // The new position is unanswered, and only the revealed one was recorded.
+    expect(screen.getByRole('button', { name: 'reveal' })).toBeTruthy()
+    expect(Object.keys(JSON.parse(localStorage.getItem('kibitz:puzzleSrs') ?? '{}'))).toEqual(['https://example.test/g1#31'])
+  })
+
   describe('pawn structure', () => {
     const IQP = 'r1bq1rk1/pp2bppp/2n1pn2/8/3P4/2NB1N2/PP3PPP/R1BQ1RK1 w - - 0 10'
     const quiet = (ply: number, fenBefore: string) => mv(ply, 'positional', { fenBefore, severity: 'ok', cpLoss: 0 })

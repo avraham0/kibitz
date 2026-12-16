@@ -7,8 +7,10 @@ export function HangFrequency({ games, onPractice }: {
   games: GameSummary[]
   onPractice?: (action: SuggestionAction) => void
 }) {
-  // Derive from all games (uncapped) so counts match the puzzle queue's hung-piece
-  // filter exactly — topBlunders is capped at 50 and would undercount.
+  // Derive from all games (uncapped) — topBlunders is capped at 50 and would
+  // undercount. The count is of blunders; the practice drill it links to also
+  // includes mistakes and leaves out positions that were already lost, so its
+  // own count for the piece can differ.
   const counts: Record<string, number> = {}
   for (const g of games) {
     for (const m of g.moves) {
