@@ -10,6 +10,7 @@ import { accuracyColor } from '../accuracyColor.js'
 import { soundForSan, playMoveSound, soundEnabled } from '../sound.js'
 import { RecallQuiz } from './RecallQuiz.js'
 import { scrollTopToShow } from '../scrollToShow.js'
+import { stepForKey } from '../stepKeys.js'
 import { explainBlunder } from '../explainBlunder.js'
 import { ExternalLinkIcon } from './ExternalLinkIcon.js'
 import { EvalBar } from './EvalBar.js'
@@ -140,17 +141,19 @@ export function GameReview({ games, focus }: { games: GameSummary[]; focus?: { i
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ply, gi])
 
-  // ← / → step through the game (ignored while a form control is focused).
+  // ← / → step through the game, ↑ / ↓ jump to its first / last move (ignored
+  // while a form control is focused).
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return
-      if (e.key === 'ArrowLeft') { e.preventDefault(); prev() }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); next() }
+      if (stepForKey(e.key, 0, maxPly) === null) return
+      e.preventDefault()
+      setPly((p) => stepForKey(e.key, Math.min(p, maxPly), maxPly) ?? p)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [prev, next])
+  }, [maxPly])
 
   // Keep the current move in sight in the move list: stepping with the arrow keys
   // past the bottom (or top) of the list scrolls it along. Only the list scrolls,

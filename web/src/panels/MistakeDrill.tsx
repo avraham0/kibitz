@@ -7,6 +7,7 @@ import { selectMistakes, gradeAlternative, type DrillItem, type EvalFen } from '
 import { evalPosition } from '../useStockfish.js'
 import { hangingAfter } from '../explainBlunder.js'
 import { TYPE_NAME } from '../lessons.js'
+import { stepForKey } from '../stepKeys.js'
 import { structureName, type StructureKind } from '../pawnStructure.js'
 import { StructureCard } from './StructureCard.js'
 import { TradeCard } from './TradeCard.js'
@@ -148,15 +149,17 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
     setSrs((prev) => { const next = recordResult(prev, key, correct, Date.now()); saveSrs(next); return next })
   }
 
-  // ← / → step the line once answered.
+  // Once answered: ← / → step the line, ↑ / ↓ jump to its start / end.
   useEffect(() => {
     const reviewing = puzzleState.solved || puzzleState.revealed
     const reviewLen = puzzleState.reviewLen ?? 1
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement
       if (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return
-      if (e.key === 'ArrowLeft' && reviewing) { e.preventDefault(); setReviewIdx((i) => Math.max(0, (i ?? 0) - 1)) }
-      else if (e.key === 'ArrowRight' && reviewing) { e.preventDefault(); setReviewIdx((i) => Math.min(reviewLen - 1, (i ?? 0) + 1)) }
+      if (reviewing && stepForKey(e.key, 0, reviewLen - 1) !== null) {
+        e.preventDefault()
+        setReviewIdx((i) => stepForKey(e.key, i ?? 0, reviewLen - 1))
+      }
       else if (e.key === 'Enter' && reviewing && idx < queue.length - 1) { e.preventDefault(); advance() }
     }
     window.addEventListener('keydown', onKey)

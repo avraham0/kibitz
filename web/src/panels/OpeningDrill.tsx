@@ -6,6 +6,7 @@ import { buildTree } from '../openingTree.js'
 import { useStockfishEval, getBestMove } from '../useStockfish.js'
 import { EvalBar } from './EvalBar.js'
 import { useBoardSize } from '../useBoardSize.js'
+import { stepForKey } from '../stepKeys.js'
 import { soundForSan, playMoveSound, soundEnabled } from '../sound.js'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
@@ -172,8 +173,10 @@ export function OpeningDrill({ openings, games, initialFamily }: { openings: Ope
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement
       if (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return
-      if (e.key === 'ArrowLeft') { e.preventDefault(); setViewIdx((i) => Math.max(0, i - 1)) }
-      if (e.key === 'ArrowRight') { e.preventDefault(); setViewIdx((i) => Math.min(stepsRef.current.length - 1, i + 1)) }
+      const last = stepsRef.current.length - 1
+      if (stepForKey(e.key, 0, last) === null) return
+      e.preventDefault()
+      setViewIdx((i) => stepForKey(e.key, i, last) ?? i)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
