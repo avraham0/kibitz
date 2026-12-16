@@ -107,4 +107,39 @@ describe('MistakeDrill', () => {
     expect(screen.getByText('1 / 1 mistakes')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /bishop hangs/ })).toBeNull()
   })
+
+  describe('pawn structure', () => {
+    const IQP = 'r1bq1rk1/pp2bppp/2n1pn2/8/3P4/2NB1N2/PP3PPP/R1BQ1RK1 w - - 0 10'
+    const quiet = (ply: number, fenBefore: string) => mv(ply, 'positional', { fenBefore, severity: 'ok', cpLoss: 0 })
+    // Two IQP mistakes (pawns settled) and one in a position that fits no structure.
+    const games = [game([
+      quiet(29, IQP), quiet(30, IQP), mv(31, 'positional', { fenBefore: IQP, cpLoss: 300 }),
+      quiet(32, IQP), mv(33, 'positional', { fenBefore: IQP, cpLoss: 200 }),
+      quiet(34, START), quiet(35, START), mv(36, 'positional', { cpLoss: 100 }),
+    ])]
+
+    it('filters by structure, with the unnamed positions as their own group', () => {
+      render(<MistakeDrill games={games} evalFen={noEngine} />)
+      expect(labels('Pawn structure')).toEqual(['all structures (3)', "Isolated queen's pawn (2)", 'no named structure (1)'])
+      fireEvent.change(select('Pawn structure'), { target: { value: 'isolatedQueenPawn' } })
+      expect(screen.getByText('1 / 2 mistakes')).toBeTruthy()
+      fireEvent.change(select('Pawn structure'), { target: { value: 'none' } })
+      expect(screen.getByText('1 / 1 mistakes')).toBeTruthy()
+    })
+
+    it('shows the plan card for a position with a named structure, and none without', () => {
+      render(<MistakeDrill games={games} evalFen={noEngine} />)
+      expect(screen.getByText('Which plan are you following?')).toBeTruthy()
+      fireEvent.change(select('Pawn structure'), { target: { value: 'none' } })
+      expect(screen.queryByText('Which plan are you following?')).toBeNull()
+    })
+
+    it('forgets the picked plan when moving to another position', () => {
+      render(<MistakeDrill games={games} evalFen={noEngine} />)
+      fireEvent.click(screen.getByLabelText('None of these'))
+      expect((screen.getByLabelText('None of these') as HTMLInputElement).checked).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: /next/ }))
+      expect((screen.getByLabelText('None of these') as HTMLInputElement).checked).toBe(false)
+    })
+  })
 })

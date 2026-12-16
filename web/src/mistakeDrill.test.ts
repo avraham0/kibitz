@@ -83,6 +83,30 @@ describe('selectMistakes', () => {
   })
 })
 
+describe('selectMistakes: pawn structure', () => {
+  const IQP = 'r1bq1rk1/pp2bppp/2n1pn2/8/3P4/2NB1N2/PP3PPP/R1BQ1RK1 w - - 0 10'
+  // Same pawns, a piece placed differently.
+  const IQP_EARLIER = 'r1bq1rk1/pp2bppp/2n1pn2/8/3P4/2N2N2/PP2BPPP/R1BQ1RK1 w - - 0 9'
+  // Before ...cxd4 and the recapture: Black still has a c-pawn, White an e-pawn.
+  const BEFORE_TRADE = 'r1bq1rk1/pp2bppp/2n1pn2/2p5/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 9'
+  const quiet = (fenBefore: string, ply: number) => mv({ ply, fenBefore, severity: 'ok', cpLoss: 0 })
+
+  it('names the structure when the pawns have stood still for two plies', () => {
+    const out = pick([quiet(IQP_EARLIER, 29), quiet(IQP_EARLIER, 30), mv({ ply: 31, fenBefore: IQP })])
+    expect(out[0].structure).toEqual({ kind: 'isolatedQueenPawn', reversed: false })
+  })
+
+  it('leaves it unnamed while the pawns are still changing', () => {
+    const out = pick([quiet(BEFORE_TRADE, 29), quiet(IQP_EARLIER, 30), mv({ ply: 31, fenBefore: IQP })])
+    expect(out[0].structure).toBeNull()
+  })
+
+  it('leaves it unnamed when the position fits no structure, or the game is too young to tell', () => {
+    expect(pick([quiet(START, 29), quiet(START, 30), mv({ ply: 31 })])[0].structure).toBeNull()
+    expect(pick([mv({ ply: 31, fenBefore: IQP })])[0].structure).toBeNull()
+  })
+})
+
 describe('isAcceptable', () => {
   it('accepts moves within 2 win-% points of best', () => {
     expect(isAcceptable(0, 0)).toBe(true)

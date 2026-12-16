@@ -7,6 +7,8 @@ import { selectMistakes, gradeAlternative, type DrillItem, type EvalFen } from '
 import { evalPosition } from '../useStockfish.js'
 import { hangingAfter } from '../explainBlunder.js'
 import { TYPE_NAME } from '../lessons.js'
+import { structureName, type StructureKind } from '../pawnStructure.js'
+import { StructureCard } from './StructureCard.js'
 
 const navBtn = { fontSize: 13, padding: '5px 9px', whiteSpace: 'nowrap' as const }
 const selectStyle = { fontSize: 13, maxWidth: 'min(220px, 100%)' }
@@ -29,7 +31,9 @@ function tally(items: DrillItem[], keyOf: (b: DrillItem) => string, keep: string
 }
 
 // The one practice drill: the positions where YOU went wrong (mistakes and
-// blunders, any phase), narrowed by phase, mistake type and opening. A position
+// blunders, any phase), narrowed by phase, mistake type, opening and pawn
+// structure. Where the structure has a name, a card says what it asks for and has
+// you name your plan before you move. A position
 // often has several good moves, so a move the engine rates nearly as high as its
 // own choice also counts as solved.
 export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }: {
@@ -51,6 +55,9 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
   const [type, setType] = useState<string>(filter?.type ?? 'all')
   const [family, setFamily] = useState<string>(filter?.family ?? 'all')
   const [hungPiece, setHungPiece] = useState<string | undefined>(filter?.hungPiece)
+  // A structure kind, 'none' for positions that fit no named structure, or 'all'.
+  const [structure, setStructure] = useState<string>('all')
+  const [planPick, setPlanPick] = useState<string | null>(null)
   const [srs, setSrs] = useState<SrsStore>(() => loadSrs())
   const srsRef = useRef(srs)
   srsRef.current = srs
@@ -63,25 +70,43 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
 
   useEffect(() => {
     setPhase(filter?.phase ?? 'all'); setType(filter?.type ?? 'all'); setFamily(filter?.family ?? 'all')
-    setHungPiece(filter?.hungPiece); setCur(0)
+    setHungPiece(filter?.hungPiece); setStructure('all'); setCur(0)
   }, [filter])
-  useEffect(() => { setReviewIdx(null); setShowLine(false) }, [cur, epoch])
+  useEffect(() => { setReviewIdx(null); setShowLine(false); setPlanPick(null) }, [cur, epoch])
 
   // Each dropdown counts what its options would show with the other filters applied.
   const hangs = useMemo(
     () => (hungPiece ? items.filter((b) => hangingAfter(b.fenBefore, b.san)?.piece === hungPiece) : items),
     [items, hungPiece],
   )
-  const inPhase = (b: DrillItem) => phase === 'all' || b.phase === phase
-  const ofType = (b: DrillItem) => type === 'all' || b.type === type
-  const inFamily = (b: DrillItem) => family === 'all' || b.family === family
-  const forPhase = useMemo(() => hangs.filter((b) => ofType(b) && inFamily(b)), [hangs, type, family])
-  const forType = useMemo(() => hangs.filter((b) => inPhase(b) && inFamily(b)), [hangs, phase, family])
-  const forFamily = useMemo(() => hangs.filter((b) => inPhase(b) && ofType(b)), [hangs, phase, type])
+  const structureOf = (b: DrillItem) => b.structure?.kind ?? 'none'
+  const tests: Record<string, (b: DrillItem) => boolean> = {
+    phase: (b) => phase === 'all' || b.phase === phase,
+    type: (b) => type === 'all' || b.type === type,
+    family: (b) => family === 'all' || b.family === family,
+    structure: (b) => structure === 'all' || structureOf(b) === structure,
+  }
+  const allBut = (skip: string) => hangs.filter((b) => Object.entries(tests).every(([name, test]) => name === skip || test(b)))
+  const deps = [hangs, phase, type, family, structure]
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const forPhase = useMemo(() => allBut('phase'), deps)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const forType = useMemo(() => allBut('type'), deps)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const forFamily = useMemo(() => allBut('family'), deps)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const forStructure = useMemo(() => allBut('structure'), deps)
   const types = useMemo(() => tally(forType, (b) => b.type, type), [forType, type])
   const families = useMemo(() => tally(forFamily, (b) => b.family, family), [forFamily, family])
+  // Named structures by frequency; the unnamed rest is listed after them.
+  const structures = useMemo(
+    () => tally(forStructure, (b) => b.structure?.kind ?? '', structure === 'none' ? 'all' : structure),
+    [forStructure, structure],
+  )
+  const unnamed = forStructure.filter((b) => !b.structure).length
 
-  const filtered = useMemo(() => forPhase.filter(inPhase), [forPhase, phase])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const filtered = useMemo(() => forPhase.filter(tests.phase), deps)
   const queue = useMemo(() => orderByCalibrated(filtered, srsRef.current, Date.now()), [filtered])
   const idx = filtered.length === 0 ? 0 : Math.min(cur, queue.length - 1)
   const b = queue[idx]
@@ -146,6 +171,11 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
           <option value="all">all openings ({forFamily.length})</option>
           {families.map(([f, n]) => <option key={f} value={f}>{f} ({n})</option>)}
         </select>
+        <select value={structure} onChange={(e) => refilter(() => setStructure(e.target.value))} aria-label="Pawn structure" style={selectStyle}>
+          <option value="all">all structures ({forStructure.length})</option>
+          {structures.map(([k, n]) => <option key={k} value={k}>{structureName(k as StructureKind)} ({n})</option>)}
+          <option value="none">no named structure ({unnamed})</option>
+        </select>
       </div>
     </div>
   )
@@ -181,6 +211,15 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
           />
         </div>
         <div style={{ minWidth: 200, flex: '1 1 200px' }}>
+          {b.structure && (
+            <StructureCard
+              structure={b.structure}
+              sideToMove={b.fenBefore.split(' ')[1] === 'w' ? 'w' : 'b'}
+              answered={answered}
+              pick={planPick}
+              onPick={setPlanPick}
+            />
+          )}
           <div style={{ minHeight: 40, marginBottom: 12 }}>
             <PuzzleFeedback
               state={puzzleState}

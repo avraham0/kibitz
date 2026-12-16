@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js'
 import type { BlunderRef, GameSummary, Phase } from './api-types.js'
 import { winPct } from '../../src/report/accuracy.js'
+import { pawnKey, primaryStructure, type StructureId } from './pawnStructure.js'
 
 // A position already worse than this for the mover is not a useful drill: the
 // "mistake" there is mostly damage control, not a plan gone wrong.
@@ -12,7 +13,22 @@ export const ACCEPT_WIN_PCT = 2
 
 const MATE_CP = 9900
 
-export type DrillItem = BlunderRef & { phase: Phase }
+// `structure` is the named pawn structure of the position, when it has one.
+export type DrillItem = BlunderRef & { phase: Phase; structure: StructureId | null }
+
+// A structure is only named once the pawns have stood still for this many plies:
+// in the middle of a pawn trade the placement fits whatever it happens to look
+// like for one move, not the structure the game is heading for.
+const SETTLED_PLIES = 2
+
+function settledStructure(g: GameSummary, mi: number): StructureId | null {
+  const earlier = g.moves[mi - SETTLED_PLIES]
+  if (!earlier) return null
+  // Pawns never return to a square they left, so equal placements at both ends
+  // mean no pawn moved or was taken in between.
+  const fen = g.moves[mi].fenBefore
+  return pawnKey(earlier.fenBefore) === pawnKey(fen) ? primaryStructure(fen) : null
+}
 
 // The player's mistakes and blunders from every phase, as drill items, worst first.
 export function selectMistakes(games: GameSummary[]): DrillItem[] {
@@ -31,6 +47,7 @@ export function selectMistakes(games: GameSummary[]): DrillItem[] {
       out.push({
         url: g.url, ply: m.ply, san: m.san, bestSan: m.bestSan, fenBefore: m.fenBefore, cpLoss: m.cpLoss,
         type: m.type, missed: m.missed, openingName: g.openingName, family: g.family, phase: m.phase,
+        structure: settledStructure(g, mi),
         movesAfter: g.moves.slice(mi + 1, mi + 5).map((x) => x.san),
       })
     }

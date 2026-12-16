@@ -62,7 +62,7 @@ const TRIVIAL = 0.3 // skip dead-easy puzzles to the back — comfort only prote
 // Calibrated order: spaced-repetition due puzzles first (as always), but within each
 // group ramp from approachable to hard ("desirable difficulty") and push trivial ones
 // to the end, instead of opening cold on the single hardest puzzle.
-export function orderByCalibrated(blunders: BlunderRef[], store: SrsStore, now: number): BlunderRef[] {
+export function orderByCalibrated<T extends BlunderRef>(blunders: T[], store: SrsStore, now: number): T[] {
   const diff = (b: BlunderRef) => estimateDifficulty(b, store, puzzleKey(b))
   return [...blunders].sort((a, b) => {
     const aDue = isDue(store, puzzleKey(a), now)
