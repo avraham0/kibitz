@@ -1,22 +1,40 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
-import type { CoachableType, GameSummary } from '../api-types.js'
+import type { CoachableType, GameSummary, Phase } from '../api-types.js'
 import { PuzzleBoard, PuzzleFeedback, type PuzzleState } from './PuzzleBoard.js'
 import { BestLineWalkthrough } from './BestLineWalkthrough.js'
 import { loadSrs, saveSrs, recordResult, orderByCalibrated, puzzleKey, type SrsStore } from '../puzzleSrs.js'
-import { selectMiddlegameMistakes, gradeAlternative, type EvalFen } from '../middlegame.js'
+import { selectMistakes, gradeAlternative, type DrillItem, type EvalFen } from '../mistakeDrill.js'
 import { evalPosition } from '../useStockfish.js'
+import { hangingAfter } from '../explainBlunder.js'
 import { TYPE_NAME } from '../lessons.js'
 
 const navBtn = { fontSize: 13, padding: '5px 9px', whiteSpace: 'nowrap' as const }
+const selectStyle = { fontSize: 13, maxWidth: 'min(220px, 100%)' }
 const engineEval: EvalFen = (fen) => evalPosition(fen, 12)
 const typeName = (t: string) => TYPE_NAME[t as CoachableType] ?? t
+const PHASES: Phase[] = ['opening', 'middlegame', 'endgame']
+const PHASE_NAME: Record<Phase, string> = { opening: 'Opening', middlegame: 'Middlegame', endgame: 'Endgame' }
+const PIECE_LABEL: Record<string, string> = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' }
 
-// Drill the middlegame positions where YOU went wrong (mistakes and blunders, not
-// only blunders). Quiet middlegame positions often have several good moves, so a
-// move the engine rates nearly as high as its own choice also counts as solved.
-export function MiddlegameMistakes({ games, initialType, onOpenGame, evalFen = engineEval }: {
+// Which mistakes to drill. A coaching card or hung-piece tile routes in with one of these.
+export type DrillFilter = { phase?: Phase; type?: CoachableType; family?: string; hungPiece?: string }
+
+// Counts per key, most frequent first. `keep` is always listed, even at zero, so
+// a filter routed in from a coaching card stays visible when nothing matches it.
+function tally(items: DrillItem[], keyOf: (b: DrillItem) => string, keep: string): [string, number][] {
+  const c: Record<string, number> = {}
+  for (const b of items) { const k = keyOf(b); if (k) c[k] = (c[k] ?? 0) + 1 }
+  if (keep !== 'all' && !(keep in c)) c[keep] = 0
+  return Object.entries(c).sort((a, b) => b[1] - a[1])
+}
+
+// The one practice drill: the positions where YOU went wrong (mistakes and
+// blunders, any phase), narrowed by phase, mistake type and opening. A position
+// often has several good moves, so a move the engine rates nearly as high as its
+// own choice also counts as solved.
+export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }: {
   games: GameSummary[]
-  initialType?: CoachableType
+  filter?: DrillFilter
   onOpenGame?: (id: string, ply?: number) => void
   // Injected in tests; defaults to the browser engine.
   evalFen?: EvalFen
@@ -27,9 +45,12 @@ export function MiddlegameMistakes({ games, initialType, onOpenGame, evalFen = e
     return m
   }, [games])
 
-  const items = useMemo(() => selectMiddlegameMistakes(games), [games])
+  const items = useMemo(() => selectMistakes(games), [games])
 
-  const [type, setType] = useState<string>(initialType ?? 'all')
+  const [phase, setPhase] = useState<string>(filter?.phase ?? 'all')
+  const [type, setType] = useState<string>(filter?.type ?? 'all')
+  const [family, setFamily] = useState<string>(filter?.family ?? 'all')
+  const [hungPiece, setHungPiece] = useState<string | undefined>(filter?.hungPiece)
   const [srs, setSrs] = useState<SrsStore>(() => loadSrs())
   const srsRef = useRef(srs)
   srsRef.current = srs
@@ -40,19 +61,27 @@ export function MiddlegameMistakes({ games, initialType, onOpenGame, evalFen = e
   const [reviewIdx, setReviewIdx] = useState<number | null>(null)
   const [showLine, setShowLine] = useState(false)
 
-  useEffect(() => { setType(initialType ?? 'all'); setCur(0) }, [initialType])
+  useEffect(() => {
+    setPhase(filter?.phase ?? 'all'); setType(filter?.type ?? 'all'); setFamily(filter?.family ?? 'all')
+    setHungPiece(filter?.hungPiece); setCur(0)
+  }, [filter])
   useEffect(() => { setReviewIdx(null); setShowLine(false) }, [cur, epoch])
 
-  // Types present, most frequent first. The selected type is always listed, even
-  // with no positions, so a filter routed in from a coaching card stays visible.
-  const types = useMemo(() => {
-    const c: Record<string, number> = {}
-    for (const b of items) c[b.type] = (c[b.type] ?? 0) + 1
-    if (type !== 'all' && !(type in c)) c[type] = 0
-    return Object.entries(c).sort((a, b) => b[1] - a[1])
-  }, [items, type])
+  // Each dropdown counts what its options would show with the other filters applied.
+  const hangs = useMemo(
+    () => (hungPiece ? items.filter((b) => hangingAfter(b.fenBefore, b.san)?.piece === hungPiece) : items),
+    [items, hungPiece],
+  )
+  const inPhase = (b: DrillItem) => phase === 'all' || b.phase === phase
+  const ofType = (b: DrillItem) => type === 'all' || b.type === type
+  const inFamily = (b: DrillItem) => family === 'all' || b.family === family
+  const forPhase = useMemo(() => hangs.filter((b) => ofType(b) && inFamily(b)), [hangs, type, family])
+  const forType = useMemo(() => hangs.filter((b) => inPhase(b) && inFamily(b)), [hangs, phase, family])
+  const forFamily = useMemo(() => hangs.filter((b) => inPhase(b) && ofType(b)), [hangs, phase, type])
+  const types = useMemo(() => tally(forType, (b) => b.type, type), [forType, type])
+  const families = useMemo(() => tally(forFamily, (b) => b.family, family), [forFamily, family])
 
-  const filtered = useMemo(() => items.filter((b) => type === 'all' || b.type === type), [items, type])
+  const filtered = useMemo(() => forPhase.filter(inPhase), [forPhase, phase])
   const queue = useMemo(() => orderByCalibrated(filtered, srsRef.current, Date.now()), [filtered])
   const idx = filtered.length === 0 ? 0 : Math.min(cur, queue.length - 1)
   const b = queue[idx]
@@ -70,7 +99,7 @@ export function MiddlegameMistakes({ games, initialType, onOpenGame, evalFen = e
   }
   function advance() { setCur(Math.min(queue.length - 1, idx + 1)); reset() }
   function goPrev() { setCur(Math.max(0, idx - 1)); reset() }
-  function changeType(t: string) { setType(t); setCur(0); reset() }
+  function refilter(apply: () => void) { apply(); setCur(0); reset() }
 
   function handleResult(correct: boolean) {
     setSrs((prev) => { const next = recordResult(prev, key, correct, Date.now()); saveSrs(next); return next })
@@ -93,16 +122,31 @@ export function MiddlegameMistakes({ games, initialType, onOpenGame, evalFen = e
   }, [puzzleState.solved, puzzleState.revealed, puzzleState.reviewLen, idx, queue.length])
 
   if (items.length === 0) {
-    return <p style={{ color: 'var(--muted)' }}>No middlegame mistakes found — your middlegames are clean, or there aren't enough games yet.</p>
+    return <p style={{ color: 'var(--muted)' }}>No mistakes found — your games are clean, or there aren't enough games yet.</p>
   }
 
   const header = (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
-      <h2 style={{ margin: 0 }}>Middlegame mistakes</h2>
-      <select value={type} onChange={(e) => changeType(e.target.value)} aria-label="Mistake type" style={{ fontSize: 13, maxWidth: 'min(240px, 100%)' }}>
-        <option value="all">all types ({items.length})</option>
-        {types.map(([t, n]) => <option key={t} value={t}>{typeName(t)} ({n})</option>)}
-      </select>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+      <h2 style={{ margin: 0 }}>Your mistakes</h2>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
+        {hungPiece && (
+          <button type="button" onClick={() => refilter(() => setHungPiece(undefined))} style={{ fontSize: 13 }} title="Clear piece filter">
+            {PIECE_LABEL[hungPiece] ?? hungPiece} hangs ✕
+          </button>
+        )}
+        <select value={phase} onChange={(e) => refilter(() => setPhase(e.target.value))} aria-label="Phase" style={selectStyle}>
+          <option value="all">all phases ({forPhase.length})</option>
+          {PHASES.map((p) => <option key={p} value={p}>{PHASE_NAME[p]} ({forPhase.filter((b) => b.phase === p).length})</option>)}
+        </select>
+        <select value={type} onChange={(e) => refilter(() => setType(e.target.value))} aria-label="Mistake type" style={selectStyle}>
+          <option value="all">all types ({forType.length})</option>
+          {types.map(([t, n]) => <option key={t} value={t}>{typeName(t)} ({n})</option>)}
+        </select>
+        <select value={family} onChange={(e) => refilter(() => setFamily(e.target.value))} aria-label="Opening" style={selectStyle}>
+          <option value="all">all openings ({forFamily.length})</option>
+          {families.map(([f, n]) => <option key={f} value={f}>{f} ({n})</option>)}
+        </select>
+      </div>
     </div>
   )
 
@@ -110,7 +154,7 @@ export function MiddlegameMistakes({ games, initialType, onOpenGame, evalFen = e
     return (
       <div>
         {header}
-        <p style={{ color: 'var(--muted)' }}>No middlegame mistakes of this type.</p>
+        <p style={{ color: 'var(--muted)' }}>No mistakes match these filters.</p>
       </div>
     )
   }
@@ -124,7 +168,7 @@ export function MiddlegameMistakes({ games, initialType, onOpenGame, evalFen = e
       <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div style={{ flex: '1 1 380px', minWidth: 0, maxWidth: 380 }}>
           <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>Find a good move for {colorLabel}</div>
-          <div style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 6 }}>{idx + 1} / {queue.length} middlegame mistakes</div>
+          <div style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 6 }}>{idx + 1} / {queue.length} mistakes</div>
           <PuzzleBoard
             key={attempt}
             blunder={b}

@@ -1,23 +1,15 @@
-import { useState, useMemo, useRef } from 'react'
+import { useState, useMemo } from 'react'
 import { ThemedBoard as Chessboard } from '../ThemedBoard.js'
 import type { Arrow } from '../ThemedBoard.js'
 import type { BlunderRef, GameSummary, MistakeType } from '../api-types.js'
 import { sanToSquares } from '../sanToSquares.js'
 import { orientationFromFen } from '../orientationFromFen.js'
-import { PuzzleBoard } from './PuzzleBoard.js'
-import { loadSrs, saveSrs, recordResult, orderByCalibrated, dueCount, isDue, puzzleKey, type SrsStore } from '../puzzleSrs.js'
 import { explainBlunder } from '../explainBlunder.js'
 import { ExternalLinkIcon } from './ExternalLinkIcon.js'
 import { useBoardSize } from '../useBoardSize.js'
 
 function analysisLink(fen: string): string {
   return `https://www.chess.com/analysis?fen=${encodeURIComponent(fen)}`
-}
-
-function statusTag(store: SrsStore, b: BlunderRef, now: number): { text: string; color: string } {
-  const key = puzzleKey(b)
-  if (!store[key]) return { text: 'new', color: 'var(--muted)' }
-  return isDue(store, key, now) ? { text: 'due', color: 'rgb(224,121,107)' } : { text: 'scheduled', color: '#7bc47f' }
 }
 
 export function BlunderList({ blunders, games, onOpenGame }: {
@@ -27,16 +19,8 @@ export function BlunderList({ blunders, games, onOpenGame }: {
 }) {
   const [scope, setScope] = useState<'all' | 'critical'>('critical')
   const [filter, setFilter] = useState<'all' | MistakeType>('all')
-  const [mode, setMode] = useState<'review' | 'solve'>('review')
-  const [solved, setSolved] = useState(0)
-  const [cur, setCur] = useState(0)
   const [visible, setVisible] = useState(10) // review grid shows 10 at a time
   const [gridRef, cardSize] = useBoardSize(320)
-  const [srs, setSrs] = useState<SrsStore>(() => loadSrs())
-  // Used to order the solve queue without re-sorting it every time a result lands.
-  const srsRef = useRef(srs)
-  srsRef.current = srs
-
   // url → gameId map for the "review" button
   const gameById = useMemo(() => {
     const m = new Map<string, string>()
@@ -78,23 +62,8 @@ export function BlunderList({ blunders, games, onOpenGame }: {
   const types = Array.from(new Set(activeBlunders.map((b) => b.type)))
   const shown = filter === 'all' ? activeBlunders : activeBlunders.filter((b) => b.type === filter)
 
-  // Order the solve queue most-overdue-first, frozen per filter so recording a
-  // result doesn't reshuffle the puzzle under you mid-session.
-  const queue = useMemo(
-    () => orderByCalibrated(shown, srsRef.current, Date.now()),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filter, blunders, mode],
-  )
-  const now = Date.now()
-  const due = dueCount(shown, srs, now)
-
-  function recordPuzzle(b: BlunderRef, correct: boolean) {
-    setSrs((prev) => { const next = recordResult(prev, puzzleKey(b), correct, Date.now()); saveSrs(next); return next })
-    if (correct) setSolved((c) => c + 1)
-  }
-
-  // Reset solve progress whenever the puzzle set changes.
-  function reset() { setSolved(0); setCur(0); setVisible(10) }
+  // Back to the first page whenever the shown set changes.
+  function reset() { setVisible(10) }
 
   return (
     <section>
@@ -116,36 +85,7 @@ export function BlunderList({ blunders, games, onOpenGame }: {
             ))}
           </select>
         </label>
-        <label>mode:{' '}
-          <select value={mode} onChange={(e) => { setMode(e.target.value as 'review' | 'solve'); reset() }}>
-            <option value="review">review (show answer)</option>
-            <option value="solve">solve (puzzle)</option>
-          </select>
-        </label>
-        {mode === 'solve' && (
-          <span style={{ color: 'var(--muted)' }}>Solved {solved} / {shown.length} · {due} due for review</span>
-        )}
       </div>
-      {mode === 'solve' ? (
-        queue.length === 0 ? (
-          <p style={{ marginTop: 8 }}>No puzzles for this filter.</p>
-        ) : (() => {
-          const idx = Math.min(cur, queue.length - 1)
-          const b = queue[idx]
-          const tag = statusTag(srs, b, now)
-          return (
-          <div style={{ marginTop: 8 }}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
-              <button type="button" onClick={() => setCur((c) => Math.max(0, c - 1))} disabled={idx === 0}>‹ prev</button>
-              <button type="button" onClick={() => setCur((c) => Math.min(queue.length - 1, c + 1))} disabled={idx >= queue.length - 1}>next ›</button>
-              <span style={{ color: 'var(--muted)' }}>Puzzle {idx + 1} / {queue.length}</span>
-              <span style={{ color: tag.color, fontWeight: 600 }}>{tag.text}</span>
-            </div>
-            <PuzzleBoard key={`${filter}-${idx}`} blunder={b} onResult={(correct) => recordPuzzle(b, correct)} />
-          </div>
-          )
-        })()
-      ) : (
       <div ref={gridRef} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: 16, marginTop: 8, paddingTop: 12 }}>
         {shown.slice(0, visible).map((b, i) => {
           const played = sanToSquares(b.fenBefore, b.san)
@@ -168,8 +108,7 @@ export function BlunderList({ blunders, games, onOpenGame }: {
           )
         })}
       </div>
-      )}
-      {mode === 'review' && shown.length > visible && (
+      {shown.length > visible && (
         <button type="button" style={{ marginTop: 12 }} onClick={() => setVisible((v) => v + 10)}>
           Load more ({shown.length - visible} more)
         </button>

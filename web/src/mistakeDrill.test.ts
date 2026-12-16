@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { GameMove, GameSummary } from './api-types.js'
-import { selectMiddlegameMistakes, isAcceptable, checkMove, gradeAlternative } from './middlegame.js'
+import { selectMistakes, isAcceptable, checkMove, gradeAlternative } from './mistakeDrill.js'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
@@ -21,19 +21,27 @@ function game(moves: GameMove[], color: 'white' | 'black' = 'white'): GameSummar
   }
 }
 
-const pick = (moves: GameMove[], color: 'white' | 'black' = 'white') => selectMiddlegameMistakes([game(moves, color)])
+const pick = (moves: GameMove[], color: 'white' | 'black' = 'white') => selectMistakes([game(moves, color)])
 
-describe('selectMiddlegameMistakes', () => {
-  it('keeps player middlegame mistakes and blunders', () => {
+describe('selectMistakes', () => {
+  it('keeps player mistakes and blunders', () => {
     expect(pick([mv({ severity: 'mistake' })])).toHaveLength(1)
     expect(pick([mv({ severity: 'blunder' })])).toHaveLength(1)
   })
 
-  it('drops inaccuracies, other phases and opponent moves', () => {
+  it('covers every phase and says which phase each one is from', () => {
+    const out = pick([
+      mv({ ply: 9, phase: 'opening', cpLoss: 300, severity: 'blunder' }),
+      mv({ ply: 31, phase: 'middlegame', cpLoss: 200 }),
+      mv({ ply: 81, phase: 'endgame', cpLoss: 100 }),
+    ])
+    expect(out.map((b) => b.phase)).toEqual(['opening', 'middlegame', 'endgame'])
+  })
+
+  it('drops inaccuracies, opponent moves and moves made in an already lost game', () => {
     expect(pick([mv({ severity: 'inaccuracy' })])).toHaveLength(0)
     expect(pick([mv({ severity: 'ok' })])).toHaveLength(0)
-    expect(pick([mv({ phase: 'opening', severity: 'blunder' })])).toHaveLength(0)
-    expect(pick([mv({ phase: 'endgame', severity: 'blunder' })])).toHaveLength(0)
+    expect(pick([mv({ type: 'lost_position', severity: 'blunder' })])).toHaveLength(0)
     expect(pick([mv({ isPlayerMove: false, severity: 'blunder' })])).toHaveLength(0)
   })
 

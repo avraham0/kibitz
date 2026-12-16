@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js'
-import type { BlunderRef, GameSummary } from './api-types.js'
+import type { BlunderRef, GameSummary, Phase } from './api-types.js'
 import { winPct } from '../../src/report/accuracy.js'
 
 // A position already worse than this for the mover is not a useful drill: the
@@ -7,18 +7,20 @@ import { winPct } from '../../src/report/accuracy.js'
 export const LOST_CP = -200
 // A move within this many win-% points of the engine's best counts as correct
 // (Lichess "learn from your mistakes" tolerance). Quiet middlegame positions
-// usually have several good moves; demanding the single top choice mis-grades them.
+// often have several good moves; demanding the single top choice mis-grades them.
 export const ACCEPT_WIN_PCT = 2
 
 const MATE_CP = 9900
 
-// The player's middlegame mistakes and blunders, as drill items, worst first.
-export function selectMiddlegameMistakes(games: GameSummary[]): BlunderRef[] {
-  const out: BlunderRef[] = []
+export type DrillItem = BlunderRef & { phase: Phase }
+
+// The player's mistakes and blunders from every phase, as drill items, worst first.
+export function selectMistakes(games: GameSummary[]): DrillItem[] {
+  const out: DrillItem[] = []
   for (const g of games) {
     for (let mi = 0; mi < g.moves.length; mi++) {
       const m = g.moves[mi]
-      if (!m.isPlayerMove || m.phase !== 'middlegame') continue
+      if (!m.isPlayerMove || m.type === 'lost_position') continue
       if (m.severity !== 'blunder' && m.severity !== 'mistake') continue
       // evalCp is white-POV; the mover of a player move is the game's colour.
       const moverCp = g.color === 'white' ? m.evalCp : -m.evalCp
@@ -28,7 +30,7 @@ export function selectMiddlegameMistakes(games: GameSummary[]): BlunderRef[] {
       if (isAcceptable(moverCp, moverCp - m.cpLoss)) continue
       out.push({
         url: g.url, ply: m.ply, san: m.san, bestSan: m.bestSan, fenBefore: m.fenBefore, cpLoss: m.cpLoss,
-        type: m.type, missed: m.missed, openingName: g.openingName, family: g.family,
+        type: m.type, missed: m.missed, openingName: g.openingName, family: g.family, phase: m.phase,
         movesAfter: g.moves.slice(mi + 1, mi + 5).map((x) => x.san),
       })
     }

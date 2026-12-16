@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeAll } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { BlunderList } from './BlunderList.js'
 import type { BlunderRef } from '../api-types.js'
@@ -10,6 +10,12 @@ const blunders: BlunderRef[] = [
 ]
 
 describe('BlunderList', () => {
+  beforeAll(() => {
+    if (!('ResizeObserver' in globalThis)) {
+      vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
+    }
+  })
+
   it('renders a caption per blunder', () => {
     render(<BlunderList blunders={blunders} />)
     expect(screen.getByText(/Played Qd5/)).toBeTruthy()
@@ -23,22 +29,8 @@ describe('BlunderList', () => {
     expect(screen.getByText(/Played a4/)).toBeTruthy()   // fork shown
   })
 
-  it('switches to puzzle (solve) mode', () => {
+  it('is for browsing only: solving lives in Practice', () => {
     render(<BlunderList blunders={blunders} />)
-    expect(screen.queryByText(/Your move/)).toBeNull() // review mode by default
-    fireEvent.change(screen.getByLabelText(/mode/), { target: { value: 'solve' } })
-    expect(screen.getAllByText(/Your move/).length).toBeGreaterThan(0)
-    expect(screen.queryByText(/Played Qd5/)).toBeNull() // review captions gone
-  })
-
-  it('shows one puzzle at a time with next/prev nav', () => {
-    render(<BlunderList blunders={blunders} />)
-    fireEvent.change(screen.getByLabelText(/mode/), { target: { value: 'solve' } })
-    expect(screen.getAllByText(/Your move/).length).toBe(1) // single board
-    expect(screen.getByText('Puzzle 1 / 2')).toBeTruthy()
-    expect((screen.getByRole('button', { name: /prev/ }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: /next/ }))
-    expect(screen.getByText('Puzzle 2 / 2')).toBeTruthy()
-    expect((screen.getByRole('button', { name: /next/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByLabelText(/mode/)).toBeNull()
   })
 })
