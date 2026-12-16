@@ -24,7 +24,7 @@ export function PracticeTab({ games, focus, onOpenGame }: {
   useEffect(() => {
     if (!focus) return
     if (focus.practice === 'tactics') { setMode('puzzles'); setHungPiece(focus.hungPiece); setTypeFilter(focus.hungPiece ? undefined : focus.type) }
-    else { setMode('openings'); setFamily(focus.family) }
+    else if (focus.practice === 'opening') { setMode('openings'); setFamily(focus.family) }
   }, [focus])
 
   const tabStyle = (active: boolean) => ({

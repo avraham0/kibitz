@@ -42,14 +42,15 @@ export function coach(stats: Stats): Suggestion[] {
     if (count === 0) continue
     const share = count / stats.mistakeCount
     if (share >= 0.3) {
-      const split = (missed > 0 || allowed > 0) ? ` (${missed} you missed, ${allowed} you allowed)` : ''
+      // Keep in step with src/report/coach.ts: no split for positional (always "0 missed").
+      const split = t !== 'positional' && (missed > 0 || allowed > 0) ? ` (${missed} you missed, ${allowed} you allowed)` : ''
       out.push({
         title: `${TYPE_LABEL[t]} are your most common mistake (${Math.round(share * 100)}%)`,
         why: `They account for ${count} of ${stats.mistakeCount} mistakes${split}, averaging ${avgCpLoss} centipawns lost each.`,
         drill: TYPE_DRILL[t],
         impact: count * avgCpLoss,
         examples: examplesFor(stats.topBlunders, t),
-        action: { practice: 'tactics', type: t },
+        action: t === 'positional' ? { practice: 'middlegame', type: t } : { practice: 'tactics', type: t },
       })
     }
   }
@@ -65,6 +66,7 @@ export function coach(stats: Stats): Suggestion[] {
         drill: PHASE_DRILL[p],
         impact: c * 100,
         examples: examplesFor(stats.topBlunders),
+        ...(p === 'middlegame' ? { action: { practice: 'middlegame' } as const } : {}),
       })
     }
   }

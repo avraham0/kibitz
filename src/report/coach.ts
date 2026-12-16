@@ -4,11 +4,13 @@ import type { MistakeType, Phase } from '../types.js'
 type CoachableMistakeType = Exclude<MistakeType, 'lost_position'>
 
 // What "Practice this" does for a suggestion. Tactic → puzzle queue filtered to the
-// mistake type; opening → opening drill scoped to the family. Suggestions without an
-// action (phase, time pressure) are advice-only.
+// mistake type; opening → opening drill scoped to the family; middlegame → the
+// middlegame-mistakes drill, optionally filtered to a mistake type. Suggestions
+// without an action (other phases, time pressure) are advice-only.
 export type SuggestionAction =
   | { practice: 'tactics'; type: CoachableMistakeType }
   | { practice: 'opening'; family: string }
+  | { practice: 'middlegame'; type?: CoachableMistakeType }
 
 export type Suggestion = {
   title: string
@@ -69,7 +71,9 @@ export function coach(stats: Stats): Suggestion[] {
     if (count === 0) continue
     const share = count / stats.mistakeCount
     if (share >= 0.3) {
-      const split = (missed > 0 || allowed > 0)
+      // No missed/allowed split for positional: that label is assigned by default with
+      // missed = false, so the split would always read "0 missed, N allowed".
+      const split = t !== 'positional' && (missed > 0 || allowed > 0)
         ? ` (${missed} you missed, ${allowed} you allowed)`
         : ''
       out.push({
@@ -78,7 +82,9 @@ export function coach(stats: Stats): Suggestion[] {
         drill: TYPE_DRILL[t],
         impact: count * avgCpLoss,
         examples: examplesFor(stats.topBlunders, t),
-        action: { practice: 'tactics', type: t },
+        // "Positional" is the bucket for mistakes with no tactical motif; those are
+        // drilled in middlegame practice, which accepts any near-best move.
+        action: t === 'positional' ? { practice: 'middlegame', type: t } : { practice: 'tactics', type: t },
       })
     }
   }
@@ -95,6 +101,7 @@ export function coach(stats: Stats): Suggestion[] {
         drill: PHASE_DRILL[p],
         impact: c * 100,
         examples: examplesFor(stats.topBlunders),
+        ...(p === 'middlegame' ? { action: { practice: 'middlegame' } as const } : {}),
       })
     }
   }

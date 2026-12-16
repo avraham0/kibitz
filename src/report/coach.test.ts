@@ -39,6 +39,43 @@ const base: Stats = {
 }
 
 describe('coach', () => {
+  describe('practice routing', () => {
+    const positionalHeavy = {
+      ...base,
+      mistakeCount: 12,
+      byType: { ...base.byType, positional: { count: 6, avgCpLoss: 160, missed: 0, allowed: 6 } },
+    } as Stats
+    const find = (s: ReturnType<typeof coach>, word: string) => s.find((x) => x.title.toLowerCase().includes(word))!
+
+    it('sends the positional card to middlegame practice filtered to positional', () => {
+      expect(find(coach(positionalHeavy), 'positional').action).toEqual({ practice: 'middlegame', type: 'positional' })
+    })
+
+    it('does not show a missed/allowed split for positional errors', () => {
+      const why = find(coach(positionalHeavy), 'positional').why
+      expect(why).not.toContain('you missed')
+      expect(why).not.toContain('you allowed')
+      expect(why).toBe('They account for 6 of 12 mistakes, averaging 160 centipawns lost each.')
+    })
+
+    it('keeps tactical cards on the puzzle queue with their split', () => {
+      const hung = find(coach(base), 'hung')
+      expect(hung.action).toEqual({ practice: 'tactics', type: 'hung_piece' })
+      expect(hung.why).toContain('(4 you missed, 2 you allowed)')
+    })
+
+    it('gives the middlegame phase card a middlegame practice action', () => {
+      const s = coach({ ...base, byPhase: { opening: 1, middlegame: 6, endgame: 3 } } as Stats)
+      expect(find(s, 'in the middlegame').action).toEqual({ practice: 'middlegame' })
+    })
+
+    it('leaves the opening and endgame phase cards advice-only', () => {
+      expect(find(coach(base), 'in the endgame').action).toBeUndefined()
+      const s = coach({ ...base, byPhase: { opening: 6, middlegame: 1, endgame: 3 } } as Stats)
+      expect(find(s, 'in the opening').action).toBeUndefined()
+    })
+  })
+
   it('produces type, phase, and opening suggestions ranked by impact', () => {
     const s = coach(base)
     const titles = s.map((x) => x.title.toLowerCase()).join(' | ')
