@@ -107,6 +107,28 @@ describe('selectMistakes: pawn structure', () => {
   })
 })
 
+describe('selectMistakes: trade decisions', () => {
+  const RUY = 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4'
+
+  it('marks a mistake that was an exchange the engine would not have made', () => {
+    expect(pick([mv({ fenBefore: RUY, san: 'Bxc6', bestSan: 'Ba4' })])[0].trade).toBe('traded')
+  })
+  it('marks an exchange the engine wanted and you did not make', () => {
+    expect(pick([mv({ fenBefore: RUY, san: 'Ba4', bestSan: 'Bxc6' })])[0].trade).toBe('missed')
+  })
+  it("uses the opponent's next move to spot an exchange you allowed", () => {
+    const fen = '4k3/4b3/8/8/7P/8/8/2B1K3 w - - 0 1'
+    const out = pick([
+      mv({ ply: 31, fenBefore: fen, san: 'Bg5', bestSan: 'Kd2' }),
+      mv({ ply: 32, san: 'Bxg5', isPlayerMove: false, severity: 'ok', cpLoss: 0 }),
+    ])
+    expect(out[0].trade).toBe('allowed')
+  })
+  it('leaves other mistakes unmarked', () => {
+    expect(pick([mv()])[0].trade).toBeNull()
+  })
+})
+
 describe('isAcceptable', () => {
   it('accepts moves within 2 win-% points of best', () => {
     expect(isAcceptable(0, 0)).toBe(true)

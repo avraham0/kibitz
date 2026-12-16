@@ -2,6 +2,7 @@ import { Chess } from 'chess.js'
 import type { BlunderRef, GameSummary, Phase } from './api-types.js'
 import { winPct } from '../../src/report/accuracy.js'
 import { pawnKey, primaryStructure, type StructureId } from './pawnStructure.js'
+import { tradeKind, type TradeKind } from './trades.js'
 
 // A position already worse than this for the mover is not a useful drill: the
 // "mistake" there is mostly damage control, not a plan gone wrong.
@@ -14,7 +15,8 @@ export const ACCEPT_WIN_PCT = 2
 const MATE_CP = 9900
 
 // `structure` is the named pawn structure of the position, when it has one.
-export type DrillItem = BlunderRef & { phase: Phase; structure: StructureId | null }
+// `trade` says how the mistake turned on exchanging pieces, when it did.
+export type DrillItem = BlunderRef & { phase: Phase; structure: StructureId | null; trade: TradeKind | null }
 
 // A structure is only named once the pawns have stood still for this many plies:
 // in the middle of a pawn trade the placement fits whatever it happens to look
@@ -48,6 +50,7 @@ export function selectMistakes(games: GameSummary[]): DrillItem[] {
         url: g.url, ply: m.ply, san: m.san, bestSan: m.bestSan, fenBefore: m.fenBefore, cpLoss: m.cpLoss,
         type: m.type, missed: m.missed, openingName: g.openingName, family: g.family, phase: m.phase,
         structure: settledStructure(g, mi),
+        trade: tradeKind(m.fenBefore, m.san, m.bestSan, g.moves[mi + 1]?.san),
         movesAfter: g.moves.slice(mi + 1, mi + 5).map((x) => x.san),
       })
     }

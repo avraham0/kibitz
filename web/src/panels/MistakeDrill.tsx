@@ -9,6 +9,8 @@ import { hangingAfter } from '../explainBlunder.js'
 import { TYPE_NAME } from '../lessons.js'
 import { structureName, type StructureKind } from '../pawnStructure.js'
 import { StructureCard } from './StructureCard.js'
+import { TradeCard } from './TradeCard.js'
+import type { TradeKind } from '../trades.js'
 
 const navBtn = { fontSize: 13, padding: '5px 9px', whiteSpace: 'nowrap' as const }
 const selectStyle = { fontSize: 13, maxWidth: 'min(220px, 100%)' }
@@ -16,6 +18,10 @@ const engineEval: EvalFen = (fen) => evalPosition(fen, 12)
 const typeName = (t: string) => TYPE_NAME[t as CoachableType] ?? t
 const PHASES: Phase[] = ['opening', 'middlegame', 'endgame']
 const PHASE_NAME: Record<Phase, string> = { opening: 'Opening', middlegame: 'Middlegame', endgame: 'Endgame' }
+const TRADE_NAME: Record<TradeKind, string> = {
+  traded: 'You traded, engine kept pieces', missed: 'Engine traded, you kept pieces', allowed: 'You allowed a trade',
+}
+const TRADES = Object.keys(TRADE_NAME) as TradeKind[]
 const PIECE_LABEL: Record<string, string> = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' }
 
 // Which mistakes to drill. A coaching card or hung-piece tile routes in with one of these.
@@ -32,7 +38,8 @@ function tally(items: DrillItem[], keyOf: (b: DrillItem) => string, keep: string
 
 // The one practice drill: the positions where YOU went wrong (mistakes and
 // blunders, any phase), narrowed by phase, mistake type, opening and pawn
-// structure. Where the structure has a name, a card says what it asks for and has
+// structure and trade decision. Where exchanging pieces was the question, a card
+// lists what speaks for and against it. Where the structure has a name, a card says what it asks for and has
 // you name your plan before you move. A position
 // often has several good moves, so a move the engine rates nearly as high as its
 // own choice also counts as solved.
@@ -57,6 +64,7 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
   const [hungPiece, setHungPiece] = useState<string | undefined>(filter?.hungPiece)
   // A structure kind, 'none' for positions that fit no named structure, or 'all'.
   const [structure, setStructure] = useState<string>('all')
+  const [trade, setTrade] = useState<string>('all')
   const [planPick, setPlanPick] = useState<string | null>(null)
   const [srs, setSrs] = useState<SrsStore>(() => loadSrs())
   const srsRef = useRef(srs)
@@ -70,7 +78,7 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
 
   useEffect(() => {
     setPhase(filter?.phase ?? 'all'); setType(filter?.type ?? 'all'); setFamily(filter?.family ?? 'all')
-    setHungPiece(filter?.hungPiece); setStructure('all'); setCur(0)
+    setHungPiece(filter?.hungPiece); setStructure('all'); setTrade('all'); setCur(0)
   }, [filter])
   useEffect(() => { setReviewIdx(null); setShowLine(false); setPlanPick(null) }, [cur, epoch])
 
@@ -85,9 +93,10 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
     type: (b) => type === 'all' || b.type === type,
     family: (b) => family === 'all' || b.family === family,
     structure: (b) => structure === 'all' || structureOf(b) === structure,
+    trade: (b) => trade === 'all' || b.trade === trade,
   }
   const allBut = (skip: string) => hangs.filter((b) => Object.entries(tests).every(([name, test]) => name === skip || test(b)))
-  const deps = [hangs, phase, type, family, structure]
+  const deps = [hangs, phase, type, family, structure, trade]
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const forPhase = useMemo(() => allBut('phase'), deps)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -96,6 +105,8 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
   const forFamily = useMemo(() => allBut('family'), deps)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const forStructure = useMemo(() => allBut('structure'), deps)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const forTrade = useMemo(() => allBut('trade'), deps)
   const types = useMemo(() => tally(forType, (b) => b.type, type), [forType, type])
   const families = useMemo(() => tally(forFamily, (b) => b.family, family), [forFamily, family])
   // Named structures by frequency; the unnamed rest is listed after them.
@@ -183,6 +194,10 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
           {structures.map(([k, n]) => <option key={k} value={k}>{structureName(k as StructureKind)} ({n})</option>)}
           <option value="none">no named structure ({unnamed})</option>
         </select>
+        <select value={trade} onChange={(e) => refilter(() => setTrade(e.target.value))} aria-label="Trade decision" style={selectStyle}>
+          <option value="all">all positions ({forTrade.length})</option>
+          {TRADES.map((k) => <option key={k} value={k}>{TRADE_NAME[k]} ({forTrade.filter((b) => b.trade === k).length})</option>)}
+        </select>
       </div>
     </div>
   )
@@ -218,6 +233,7 @@ export function MistakeDrill({ games, filter, onOpenGame, evalFen = engineEval }
           />
         </div>
         <div style={{ minWidth: 200, flex: '1 1 200px' }}>
+          {b.trade && <TradeCard item={{ ...b, trade: b.trade }} answered={answered} />}
           {b.structure && (
             <StructureCard
               structure={b.structure}

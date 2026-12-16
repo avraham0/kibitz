@@ -152,4 +152,30 @@ describe('MistakeDrill', () => {
       expect((screen.getByLabelText('None of these') as HTMLInputElement).checked).toBe(false)
     })
   })
+
+  describe('trade decisions', () => {
+    const RUY = 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4'
+    const games = [game([
+      mv(31, 'positional', { fenBefore: RUY, san: 'Bxc6', bestSan: 'Ba4', cpLoss: 300 }),
+      mv(33, 'positional', { fenBefore: RUY, san: 'Ba4', bestSan: 'Bxc6', cpLoss: 200 }),
+      mv(35, 'positional', { cpLoss: 100 }),
+    ])]
+
+    it('filters by the kind of trade decision', () => {
+      render(<MistakeDrill games={games} evalFen={noEngine} />)
+      expect(labels('Trade decision')).toEqual([
+        'all positions (3)', 'You traded, engine kept pieces (1)', 'Engine traded, you kept pieces (1)', 'You allowed a trade (0)',
+      ])
+      fireEvent.change(select('Trade decision'), { target: { value: 'missed' } })
+      expect(screen.getByText('1 / 1 mistakes')).toBeTruthy()
+    })
+
+    it('shows the trade card only on trade decisions', () => {
+      render(<MistakeDrill games={games} evalFen={noEngine} />)
+      expect(screen.getByText('Trade decision')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: /next/ }))
+      fireEvent.click(screen.getByRole('button', { name: /next/ }))
+      expect(screen.queryByText('Trade decision')).toBeNull()
+    })
+  })
 })
