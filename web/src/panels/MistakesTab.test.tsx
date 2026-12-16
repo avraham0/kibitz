@@ -29,26 +29,26 @@ describe('MistakesTab', () => {
 
   it('opens on the practice drill', () => {
     render(<MistakesTab games={games} blunders={[]} focus={null} />)
-    expect(pressed('Solve as puzzles')).toBe('true')
+    expect(pressed('Practice')).toBe('true')
     expect(screen.getByText('Your mistakes')).toBeTruthy()
-    expect(screen.queryByText('Blunders')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Blunders' })).toBeNull()
   })
 
   it('switches to the browse grid and back', () => {
     render(<MistakesTab games={games} blunders={[]} focus={null} />)
-    fireEvent.click(screen.getByRole('button', { name: 'View with answers' }))
-    expect(pressed('View with answers')).toBe('true')
-    expect(screen.getByText('Blunders')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Blunders' }))
+    expect(pressed('Blunders')).toBe('true')
+    expect(screen.getByRole('heading', { name: 'Blunders' })).toBeTruthy()
     expect(screen.queryByText('Your mistakes')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Solve as puzzles' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Practice' }))
     expect(screen.getByText('Your mistakes')).toBeTruthy()
   })
 
   it('goes to the drill when a coaching card routes in while browsing', () => {
     const view = render(<MistakesTab games={games} blunders={[]} focus={null} />)
-    fireEvent.click(screen.getByRole('button', { name: 'View with answers' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Blunders' }))
     view.rerender(<MistakesTab games={games} blunders={[]} focus={{ practice: 'tactics', type: 'fork' }} />)
-    expect(pressed('Solve as puzzles')).toBe('true')
+    expect(pressed('Practice')).toBe('true')
     expect((screen.getByLabelText('Mistake type') as HTMLSelectElement).value).toBe('fork')
   })
 })

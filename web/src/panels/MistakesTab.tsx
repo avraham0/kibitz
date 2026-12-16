@@ -15,9 +15,9 @@ export function filterFor(focus: SuggestionAction | null): DrillFilter | undefin
 
 type View = 'practice' | 'browse'
 
-// Everything about your own mistakes, in two views: "Solve as puzzles" drills them (the
+// Everything about your own mistakes, in two views: "Practice" drills them (the
 // user normally arrives via a coaching card, which picks the filters; `focus` is
-// the routed SuggestionAction), "View with answers" lays the blunders out as a grid.
+// the routed SuggestionAction), "Blunders" lays the blunders out as a grid.
 export function MistakesTab({ games, blunders, focus, onOpenGame }: {
   games: GameSummary[]
   blunders: BlunderRef[]
@@ -40,8 +40,8 @@ export function MistakesTab({ games, blunders, focus, onOpenGame }: {
   return (
     <section>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-        <button type="button" aria-pressed={view === 'practice'} style={tabStyle(view === 'practice')} onClick={() => setView('practice')}>Solve as puzzles</button>
-        <button type="button" aria-pressed={view === 'browse'} style={tabStyle(view === 'browse')} onClick={() => setView('browse')}>View with answers</button>
+        <button type="button" aria-pressed={view === 'practice'} style={tabStyle(view === 'practice')} onClick={() => setView('practice')}>Practice</button>
+        <button type="button" aria-pressed={view === 'browse'} style={tabStyle(view === 'browse')} onClick={() => setView('browse')}>Blunders</button>
       </div>
       {view === 'practice'
         ? <MistakeDrill games={games} filter={filter} onOpenGame={onOpenGame} />

@@ -42,10 +42,10 @@ describe('Dashboard', () => {
 
   it('switches tabs (overview content hidden on the mistakes tab)', () => {
     render(<Dashboard result={sample} />)
-    expect(screen.queryByRole('button', { name: 'View with answers' })).toBeNull() // behind the Mistakes tab
+    expect(screen.queryByRole('button', { name: 'Blunders' })).toBeNull() // behind the Mistakes tab
     fireEvent.click(screen.getByRole('button', { name: 'Mistakes' }))
-    expect(screen.getByRole('button', { name: 'Solve as puzzles' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'View with answers' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Practice' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Blunders' })).toBeTruthy()
     expect(screen.queryByText('88%')).toBeNull() // overview hidden now
   })
 })
