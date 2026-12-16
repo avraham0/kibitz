@@ -1,0 +1,64 @@
+import { Chess } from 'chess.js'
+import type { BlunderRef, GameSummary } from './api-types.js'
+import { winPct } from '../../src/report/accuracy.js'
+
+// A position already worse than this for the mover is not a useful drill: the
+// "mistake" there is mostly damage control, not a plan gone wrong.
+export const LOST_CP = -200
+// A move within this many win-% points of the engine's best counts as correct
+// (Lichess "learn from your mistakes" tolerance). Quiet middlegame positions
+// usually have several good moves; demanding the single top choice mis-grades them.
+export const ACCEPT_WIN_PCT = 2
+
+const MATE_CP = 9900
+
+// The player's middlegame mistakes and blunders, as drill items, worst first.
+export function selectMiddlegameMistakes(games: GameSummary[]): BlunderRef[] {
+  const out: BlunderRef[] = []
+  for (const g of games) {
+    for (let mi = 0; mi < g.moves.length; mi++) {
+      const m = g.moves[mi]
+      if (!m.isPlayerMove || m.phase !== 'middlegame') continue
+      if (m.severity !== 'blunder' && m.severity !== 'mistake') continue
+      // evalCp is white-POV; the mover of a player move is the game's colour.
+      const moverCp = g.color === 'white' ? m.evalCp : -m.evalCp
+      if (moverCp <= LOST_CP) continue
+      out.push({
+        url: g.url, ply: m.ply, san: m.san, bestSan: m.bestSan, fenBefore: m.fenBefore, cpLoss: m.cpLoss,
+        type: m.type, missed: m.missed, openingName: g.openingName, family: g.family,
+        movesAfter: g.moves.slice(mi + 1, mi + 5).map((x) => x.san),
+      })
+    }
+  }
+  return out.sort((a, b) => b.cpLoss - a.cpLoss)
+}
+
+// Both evals are centipawns from the mover's point of view.
+export function isAcceptable(bestCp: number, userCp: number): boolean {
+  return winPct(bestCp) - winPct(userCp) <= ACCEPT_WIN_PCT
+}
+
+// Centipawns for the side to move in `fen`, or null when the engine gave no answer.
+export type EvalFen = (fen: string) => Promise<number | null>
+
+// Mover's eval after playing `san`. A move that ends the game is scored directly:
+// the engine reports no score for a finished position.
+async function evalAfter(fenBefore: string, san: string, evalFen: EvalFen): Promise<number | null> {
+  let c: Chess
+  try { c = new Chess(fenBefore); c.move(san) } catch { return null }
+  if (c.isCheckmate()) return MATE_CP
+  if (c.isGameOver()) return 0
+  const cp = await evalFen(c.fen())
+  return cp === null ? null : -cp
+}
+
+// Is the user's move close enough to the engine's best? Searches run one after
+// another (the app's engine worker handles a single search at a time). No engine
+// answer means "not accepted", which leaves the caller on exact-match grading.
+export async function checkMove(fenBefore: string, bestSan: string, userSan: string, evalFen: EvalFen): Promise<boolean> {
+  const bestCp = await evalAfter(fenBefore, bestSan, evalFen)
+  if (bestCp === null) return false
+  const userCp = await evalAfter(fenBefore, userSan, evalFen)
+  if (userCp === null) return false
+  return isAcceptable(bestCp, userCp)
+}

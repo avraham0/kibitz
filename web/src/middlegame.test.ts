@@ -1,0 +1,152 @@
+import { describe, it, expect } from 'vitest'
+import type { GameMove, GameSummary } from './api-types.js'
+import { selectMiddlegameMistakes, isAcceptable, checkMove } from './middlegame.js'
+
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+
+function mv(over: Partial<GameMove> = {}): GameMove {
+  return {
+    ply: 31, san: 'Nf3', bestSan: 'e4', evalCp: 0, cpLoss: 150, isPlayerMove: true,
+    severity: 'mistake', type: 'positional', missed: false, fenBefore: START,
+    phase: 'middlegame', clockSeconds: null, ...over,
+  }
+}
+
+function game(moves: GameMove[], color: 'white' | 'black' = 'white'): GameSummary {
+  return {
+    gameId: 'g1', url: 'https://example.test/g1', playedAt: '2026-01-01T00:00:00Z', color,
+    result: 'loss', eco: 'C50', openingName: 'Italian Game: Giuoco Piano', family: 'Italian Game',
+    accuracy: 80, accuracyStrict: 75, accuracyByPhase: { opening: 90, middlegame: 70, endgame: 80 },
+    playerRating: 1500, opponentRating: 1500, wasWinning: false, turningPointIdx: null, moves,
+  }
+}
+
+const pick = (moves: GameMove[], color: 'white' | 'black' = 'white') => selectMiddlegameMistakes([game(moves, color)])
+
+describe('selectMiddlegameMistakes', () => {
+  it('keeps player middlegame mistakes and blunders', () => {
+    expect(pick([mv({ severity: 'mistake' })])).toHaveLength(1)
+    expect(pick([mv({ severity: 'blunder' })])).toHaveLength(1)
+  })
+
+  it('drops inaccuracies, other phases and opponent moves', () => {
+    expect(pick([mv({ severity: 'inaccuracy' })])).toHaveLength(0)
+    expect(pick([mv({ severity: 'ok' })])).toHaveLength(0)
+    expect(pick([mv({ phase: 'opening', severity: 'blunder' })])).toHaveLength(0)
+    expect(pick([mv({ phase: 'endgame', severity: 'blunder' })])).toHaveLength(0)
+    expect(pick([mv({ isPlayerMove: false, severity: 'blunder' })])).toHaveLength(0)
+  })
+
+  it('drops positions already lost for the mover (evalCp is white-POV)', () => {
+    expect(pick([mv({ evalCp: -250 })], 'white')).toHaveLength(0)
+    expect(pick([mv({ evalCp: -200 })], 'white')).toHaveLength(0)
+    expect(pick([mv({ evalCp: -199 })], 'white')).toHaveLength(1)
+    expect(pick([mv({ evalCp: 250 })], 'black')).toHaveLength(0)
+    expect(pick([mv({ evalCp: -250 })], 'black')).toHaveLength(1)
+    expect(pick([mv({ evalCp: 1500 })], 'black')).toHaveLength(0)
+  })
+
+  it('sorts by cpLoss descending and carries game context', () => {
+    const moves = [
+      mv({ ply: 31, san: 'a3', cpLoss: 120 }),
+      mv({ ply: 32, san: 'a6', isPlayerMove: false, severity: 'ok', cpLoss: 0 }),
+      mv({ ply: 33, san: 'b3', cpLoss: 400, severity: 'blunder', type: 'fork' }),
+      mv({ ply: 34, san: 'b6', isPlayerMove: false, severity: 'ok', cpLoss: 0 }),
+      mv({ ply: 35, san: 'c3', severity: 'ok', cpLoss: 0 }),
+      mv({ ply: 36, san: 'c6', isPlayerMove: false, severity: 'ok', cpLoss: 0 }),
+      mv({ ply: 37, san: 'd3', severity: 'ok', cpLoss: 0 }),
+    ]
+    const out = pick(moves)
+    expect(out.map((b) => b.ply)).toEqual([33, 31])
+    expect(out[0]).toMatchObject({
+      url: 'https://example.test/g1', san: 'b3', bestSan: 'e4', fenBefore: START, cpLoss: 400,
+      type: 'fork', missed: false, openingName: 'Italian Game: Giuoco Piano', family: 'Italian Game',
+    })
+    expect(out[0].movesAfter).toEqual(['b6', 'c3', 'c6', 'd3'])
+    expect(out[1].movesAfter).toEqual(['a6', 'b3', 'b6', 'c3'])
+  })
+})
+
+describe('isAcceptable', () => {
+  it('accepts moves within 2 win-% points of best', () => {
+    expect(isAcceptable(0, 0)).toBe(true)
+    expect(isAcceptable(0, 30)).toBe(true)
+    expect(isAcceptable(0, -20)).toBe(true)
+    expect(isAcceptable(1000, 900)).toBe(true)
+    expect(isAcceptable(9900, 9900)).toBe(true)
+  })
+
+  it('rejects moves that give up more than 2 win-% points', () => {
+    expect(isAcceptable(0, -25)).toBe(false)
+    expect(isAcceptable(500, 400)).toBe(false)
+    expect(isAcceptable(9900, 0)).toBe(false)
+  })
+})
+
+describe('checkMove', () => {
+  // Scripted evaluator: answers by position, records the order it was asked in.
+  function fakeEval(script: Record<string, number | null>) {
+    const asked: string[] = []
+    let running = 0
+    let overlapped = false
+    const evalFen = async (fen: string) => {
+      asked.push(fen)
+      running++
+      if (running > 1) overlapped = true
+      await Promise.resolve()
+      running--
+      const key = Object.keys(script).find((k) => fen.startsWith(k))
+      return key === undefined ? null : script[key]
+    }
+    return { evalFen, asked, overlapped: () => overlapped }
+  }
+  // Placement prefixes of the positions after 1.e4 and after 1.Nf3 from the start.
+  const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b'
+  const AFTER_NF3 = 'rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b'
+
+  it('accepts a move close to best (scores are for the opponent, so negated)', async () => {
+    const f = fakeEval({ [AFTER_E4]: -40, [AFTER_NF3]: -30 })
+    expect(await checkMove(START, 'e4', 'Nf3', f.evalFen)).toBe(true)
+  })
+
+  it('rejects a move clearly worse than best', async () => {
+    const f = fakeEval({ [AFTER_E4]: -40, [AFTER_NF3]: 100 })
+    expect(await checkMove(START, 'e4', 'Nf3', f.evalFen)).toBe(false)
+  })
+
+  it('evaluates best first, then the user move, one at a time', async () => {
+    const f = fakeEval({ [AFTER_E4]: -40, [AFTER_NF3]: -30 })
+    await checkMove(START, 'e4', 'Nf3', f.evalFen)
+    expect(f.asked).toHaveLength(2)
+    expect(f.asked[0].startsWith(AFTER_E4)).toBe(true)
+    expect(f.asked[1].startsWith(AFTER_NF3)).toBe(true)
+    expect(f.overlapped()).toBe(false)
+  })
+
+  it('returns false when the engine gives no answer', async () => {
+    expect(await checkMove(START, 'e4', 'Nf3', fakeEval({ [AFTER_NF3]: -30 }).evalFen)).toBe(false)
+    expect(await checkMove(START, 'e4', 'Nf3', fakeEval({ [AFTER_E4]: -40 }).evalFen)).toBe(false)
+  })
+
+  it('accepts a checkmating move without asking the engine about it', async () => {
+    // Best (per the stored analysis) is a slower win; the user mates at once.
+    const fen = '6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1'
+    const f = fakeEval({ '6k1/5ppp/8/8/8/8/8/3RK3 b': -800 })
+    expect(await checkMove(fen, 'Rd1', 'Ra8#', f.evalFen)).toBe(true)
+    expect(f.asked).toHaveLength(1)
+  })
+
+  it('grades a stalemating move as dead equal without asking the engine about it', async () => {
+    // White: Kf7, Qg5; Black: Kh8. Qg6 stalemates; best keeps a winning position.
+    const fen = '7k/5K2/8/6Q1/8/8/8/8 w - - 0 1'
+    const f = fakeEval({ '7k/5K2/8/8/8/8/8/6Q1 b': -9900 })
+    expect(await checkMove(fen, 'Qg1', 'Qg6', f.evalFen)).toBe(false)
+    expect(f.asked).toHaveLength(1)
+  })
+
+  it('returns false for a move that is not legal in the position', async () => {
+    const f = fakeEval({ [AFTER_E4]: -40 })
+    expect(await checkMove(START, 'e4', 'Qh5', f.evalFen)).toBe(false)
+    expect(await checkMove(START, 'Qh5', 'e4', f.evalFen)).toBe(false)
+  })
+})
