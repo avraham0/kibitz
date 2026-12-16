@@ -12,7 +12,7 @@ import { RecallQuiz } from './RecallQuiz.js'
 import { explainBlunder } from '../explainBlunder.js'
 import { ExternalLinkIcon } from './ExternalLinkIcon.js'
 import { EvalBar } from './EvalBar.js'
-import { useStockfishEval } from '../useStockfish.js'
+import { useStockfishAnalysis } from '../useStockfish.js'
 import { useBoardSize } from '../useBoardSize.js'
 
 const TIME_TROUBLE_SEC = 20
@@ -62,7 +62,7 @@ export function GameReview({ games, focus }: { games: GameSummary[]; focus?: { i
   useEffect(() => { setExplore(null); setSelectedSq(null) }, [ply, gi])
   // While exploring an off-game line, compute the eval live with the engine
   // (no stored eval exists for those positions); null otherwise (use stored evals).
-  const exploreEval = useStockfishEval(explore ? explore.fen : null)
+  const { evalCp: exploreEval, bestUci: exploreBest } = useStockfishAnalysis(explore ? explore.fen : null)
   const [boardRef, boardSize] = useBoardSize(320, 24) // reserve for eval bar + gap
 
   // Jump to a game (and optionally a specific move) requested from elsewhere.
@@ -170,6 +170,19 @@ export function GameReview({ games, focus }: { games: GameSummary[]; focus?: { i
   const arrows: Arrow[] = []
   if (playedMv) arrows.push([playedMv.from as Arrow[0], playedMv.to as Arrow[1], isMistake ? 'rgb(200,80,80)' : 'rgb(90,140,220)'])
   if (bestMv) arrows.push([bestMv.from as Arrow[0], bestMv.to as Arrow[1], 'rgb(80,160,80)'])
+  // While exploring, point at the engine's best move from the explored position.
+  // A line left over from the previous search can arrive first, so only draw the
+  // move if it is legal here.
+  const exploreArrows: Arrow[] = []
+  if (explore && exploreBest) {
+    const from = exploreBest.slice(0, 2)
+    const to = exploreBest.slice(2, 4)
+    try {
+      if (new Chess(explore.fen).moves({ verbose: true }).some((mv) => mv.from === from && mv.to === to)) {
+        exploreArrows.push([from as Arrow[0], to as Arrow[1], 'rgb(80,160,80)'])
+      }
+    } catch { /* invalid position: no arrow */ }
+  }
   // Plot the eval AFTER each move (= the next position's "before" eval) so the
   // highlighted point lines up with the board, which shows the move as played.
   const data = moves.map((m, i) => ({ ply: m.ply, eval: moves[i + 1] ? moves[i + 1].evalCp : m.evalCp, mistake: m.isPlayerMove && m.severity !== 'ok' }))
@@ -293,7 +306,7 @@ export function GameReview({ games, focus }: { games: GameSummary[]; focus?: { i
                 <Chessboard
                   position={explore?.fen ?? gamePos}
                   boardOrientation={boardOrientation}
-                  customArrows={explore ? [] : arrows}
+                  customArrows={explore ? exploreArrows : arrows}
                   arePiecesDraggable
                   onPieceDrop={(s, t) => onDrop(s, t)}
                   onSquareClick={onSquareClick}

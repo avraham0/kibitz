@@ -80,16 +80,24 @@ export function getBestMove(fen: string, depth = 12): Promise<string | null> {
 }
 
 export function useStockfishEval(fen: string | null, depth = 14): number | null {
+  return useStockfishAnalysis(fen, depth).evalCp
+}
+
+// Live eval plus the engine's current best move (first move of the PV, as UCI) for
+// a position. Both refine as the search deepens; null until the first info line.
+export function useStockfishAnalysis(fen: string | null, depth = 14): { evalCp: number | null; bestUci: string | null } {
   const [evalCp, setEvalCp] = useState<number | null>(null)
+  const [bestUci, setBestUci] = useState<string | null>(null)
   const activeFen = useRef<string | null>(null)
 
   useEffect(() => { ensureWorker() }, [])
 
   useEffect(() => {
-    if (!fen) { setEvalCp(null); return }
+    if (!fen) { setEvalCp(null); setBestUci(null); return }
 
     activeFen.current = fen
     setEvalCp(null)
+    setBestUci(null)
 
     const white = fen.split(' ')[1] === 'w'
     const thisFen = fen
@@ -101,6 +109,8 @@ export function useStockfishEval(fen: string | null, depth = 14): number | null 
       if (!line.startsWith('info') || !line.includes('score')) return
       const cp = parseInfoCp(line, white)
       if (cp !== null) setEvalCp(cp)
+      const pv = line.match(/ pv (\S+)/)
+      if (pv) setBestUci(pv[1])
     }
 
     messageListeners.add(onLine)
@@ -113,5 +123,5 @@ export function useStockfishEval(fen: string | null, depth = 14): number | null 
     }
   }, [fen, depth])
 
-  return evalCp
+  return { evalCp, bestUci }
 }
